@@ -1,5 +1,5 @@
-@import "./tokens.css";
-@import "./waves.css";
+@import "../src/tokens.css";
+@import "../src/waves.css";
 
 /* ---------- Base ---------- */
 *, *::before, *::after { box-sizing: border-box; }

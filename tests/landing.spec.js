@@ -20,7 +20,7 @@ async function scrollShow(page, frac) {
 
 test("carrega sem erros e sem scroll horizontal", async ({ page }) => {
   const errors = watchConsole(page);
-  await page.goto("/");
+  await page.goto("/landing/");
   await page.waitForLoadState("networkidle");
   for (const f of [0.3, 0.6, 1]) await scrollShow(page, f);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -31,7 +31,7 @@ test("carrega sem erros e sem scroll horizontal", async ({ page }) => {
 const SECTIONS = ["problema", "como-funciona", "beneficios", "conformidade", "painel", "duvidas", "contato"];
 
 test("screenshots de cada seção (após a entrada animar)", async ({ page }, info) => {
-  await page.goto("/");
+  await page.goto("/landing/");
   await page.waitForLoadState("networkidle");
   for (const [i, id] of SECTIONS.entries()) {
     const el = page.locator(`#${id}`);
@@ -49,7 +49,7 @@ test("screenshots de cada seção (após a entrada animar)", async ({ page }, in
 });
 
 test("abas do painel: clique e setas do teclado", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/landing/");
   await page.locator("#tab-alerta").click();
   await expect(page.locator("#tela-alerta")).toBeVisible();
   await expect(page.locator("#tela-hoje")).toBeHidden();
@@ -62,7 +62,7 @@ test("abas do painel: clique e setas do teclado", async ({ page }) => {
 });
 
 test("FAQ abre e fecha pelo teclado", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/landing/");
   const first = page.locator(".faq summary").first();
   await first.focus();
   await page.keyboard.press("Enter");
@@ -72,7 +72,7 @@ test("FAQ abre e fecha pelo teclado", async ({ page }) => {
 });
 
 test("âncoras do rodapé levam à seção e movem o foco", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/landing/");
   await page.locator('.foot a[href="#painel"]').click();
   await page.waitForTimeout(1500);
   await expect(page.locator("#painel")).toBeFocused();
@@ -80,7 +80,7 @@ test("âncoras do rodapé levam à seção e movem o foco", async ({ page }) => 
 });
 
 test("faixa da conformidade anda com a rolagem, não sozinha", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/landing/");
   const band = page.locator(".band");
   await band.scrollIntoViewIfNeeded();
   await page.waitForTimeout(3000); // Lenis + scrub assentam
@@ -95,14 +95,14 @@ test("faixa da conformidade anda com a rolagem, não sozinha", async ({ page }) 
 });
 
 test("um único h1 e headings em ordem", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/landing/");
   await expect(page.locator("h1")).toHaveCount(1);
   const levels = await page.$$eval("h1,h2,h3,h4", (hs) => hs.map((h) => +h.tagName[1]));
   for (let i = 1; i < levels.length; i++) expect(levels[i] - levels[i - 1]).toBeLessThanOrEqual(1);
 });
 
 test("sequência do hero: screenshots por etapa e animação dispara", async ({ page }, info) => {
-  await page.goto("/");
+  await page.goto("/landing/");
   await page.waitForLoadState("networkidle");
   const p = info.project.name;
   await page.screenshot({ path: `shots/${p}-01-hero.png` });
@@ -117,7 +117,7 @@ test("sequência do hero: screenshots por etapa e animação dispara", async ({ 
 });
 
 test("links: nenhum vazio; externos abrem em nova aba com rel seguro", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/landing/");
   const links = await page.$$eval("a", (as) => as.map((a) => ({ href: a.getAttribute("href"), target: a.target, rel: a.rel })));
   for (const l of links) {
     expect(l.href && l.href !== "#").toBeTruthy();
@@ -128,7 +128,7 @@ test("links: nenhum vazio; externos abrem em nova aba com rel seguro", async ({ 
 });
 
 test("teclado: pular para o conteúdo, marca e CTA em ordem", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/landing/");
   await page.keyboard.press("Tab");
   await expect(page.locator(".skip")).toBeFocused();
   await page.keyboard.press("Tab");
@@ -141,7 +141,7 @@ test("teclado: pular para o conteúdo, marca e CTA em ordem", async ({ page }) =
 
 test("movimento reduzido: sem Lenis, sem sequência, tudo visível", async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/landing/");
   await page.waitForLoadState("networkidle");
   expect(await page.evaluate(() => document.documentElement.className)).not.toContain("motion");
   await expect(page.locator(".poster-closed")).toBeVisible();
@@ -157,7 +157,7 @@ test("sem scroll horizontal de 360 a 1920px", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "roda uma vez");
   for (const width of [360, 412, 768, 1024, 1280, 1920]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/");
+    await page.goto("/landing/");
     await page.waitForLoadState("networkidle");
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.waitForTimeout(400);
