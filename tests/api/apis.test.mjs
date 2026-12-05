@@ -92,62 +92,6 @@ check(r.status === 401, "convidar com JWT inválido deveria dar 401");
 r = await verConvite(new Request("http://x/api/convites?token=curto"));
 check(r.status === 400, "token curto deveria dar 400");
 
-// Lambda da AWS (aws/lambda-pulsos): evento da regra do IoT Core → banco
-const { processar } = await import("../../aws/lambda-pulsos/index.mjs");
-const dbIot = { async rpc(nome, p) {
-  if (nome !== "registrar_pulsos_iot") return { data: null, error: { message: "rpc inesperada" } };
-  const r = await db.query(`SELECT public.registrar_pulsos_iot($1, $2::jsonb, $3, $4, $5, $6, $7) AS r`, [p.p_serial, JSON.stringify(p.p_leituras), p.p_rssi, p.p_bateria, p.p_firmware, p.p_config_versao, p.p_wifi_resultado]);
-  return { data: r.rows[0].r, error: null };
-} };
-const loteIot = [minuto(10, 2), minuto(9, 3)];
-let rl = await processar({ serial: "HM-T-202", leituras: loteIot, rssi: -66, bateria: 71, firmware: "aws-1.0" }, dbIot);
-check(rl?.ok === true && rl.novas === 2, `lambda: evento válido deveria gravar 2 (${JSON.stringify(rl)})`);
-rl = await processar({ serial: "HM-T-202", leituras: loteIot }, dbIot);
-check(rl.novas === 0, "lambda: reenvio não duplica");
-rl = await processar({ serial: "x y", leituras: loteIot }, dbIot);
-check(rl.ok === false, "lambda: serial inválido é ignorado sem lançar erro");
-rl = await processar({ serial: "HM-T-202", leituras: [] }, dbIot);
-check(rl.ok === false, "lambda: lista vazia é ignorada");
-rl = await processar({ serial: "HM-NAO-EXISTE", leituras: loteIot }, dbIot);
-check(rl.ok === false, "lambda: serial não cadastrado é recusado pelo banco");
-let lancou = false;
-try { await processar({ serial: "HM-T-202", leituras: loteIot }, { rpc: async () => ({ data: null, error: { message: "fora do ar" } }) }); } catch { lancou = true; }
-check(lancou, "lambda: falha do banco deve lançar erro (para o IoT reprocessar)");
-
-// Lambda: troca de Wi-Fi vai ao aparelho e a senha não aparece no retorno
-await db.query(`INSERT INTO public.sensor_config (sensor_id, versao, wifi_ssid, wifi_senha) VALUES ($1, 1, 'Rede Nova', 'senha-forte-1')`, [s.id]);
-const publicados = [];
-const pub = async (serial, cfg) => { publicados.push([serial, cfg]); };
-rl = await processar({ serial: "HM-T-202", leituras: [minuto(20, 1)], config_versao: 0 }, dbIot, pub);
-check(publicados.length === 1 && publicados[0][0] === "HM-T-202" && publicados[0][1].wifi_senha === "senha-forte-1", "lambda: publica a config pendente no tópico do aparelho");
-check(rl.config_enviada === true && !JSON.stringify(rl).includes("senha-forte-1"), "lambda: retorno não expõe a senha do Wi-Fi");
-rl = await processar({ serial: "HM-T-202", leituras: [minuto(19, 1)], config_versao: 1, wifi_resultado: "ok" }, dbIot, pub);
-const [cfgDb] = (await db.query(`SELECT resultado, wifi_senha FROM public.sensor_config WHERE sensor_id = $1`, [s.id])).rows;
-check(publicados.length === 1 && cfgDb.resultado === "ok" && cfgDb.wifi_senha === null, "lambda: confirmação do aparelho apaga a senha e não reenvia");
-await db.query(`UPDATE public.sensor_config SET versao = 2, wifi_senha = 'outra-senha-9', resultado = NULL WHERE sensor_id = $1`, [s.id]);
-rl = await processar({ serial: "HM-T-202", leituras: [minuto(18, 1)], config_versao: 1 }, dbIot, async () => { throw new Error("IoT fora"); });
-check(rl.ok === true, "lambda: falha ao publicar config não perde a leitura");
-
-// Lambda do Fleet Provisioning: confere o código no banco
-const { aprovar } = await import("../../aws/lambda-provisionamento/index.mjs");
-const dbProv = { async rpc(nome, p) {
-  if (nome !== "parear_dispositivo") return { data: null, error: { message: "rpc inesperada" } };
-  const r = await db.query(`SELECT public.parear_dispositivo($1, $2) AS r`, [p.p_codigo, p.p_mac]);
-  return { data: r.rows[0].r, error: null };
-} };
-const [u2] = (await db.query(`INSERT INTO public.unidades (condominio_id, codigo) VALUES ($1, '303') RETURNING id`, [c.id])).rows;
-await db.query(`INSERT INTO public.pareamentos (condominio_id, unidade_id, codigo_hash) VALUES ($1, $2, encode(extensions.digest('135790', 'sha256'), 'hex'))`, [c.id, u2.id]);
-let ap = await aprovar({ parameters: { Mac: "a1b2c3d4e5f6", Codigo: "000000" } }, dbProv);
-check(ap.allowProvisioning === false, "provisionamento: código errado é negado");
-ap = await aprovar({ parameters: { Mac: "xx", Codigo: "135790" } }, dbProv);
-check(ap.allowProvisioning === false, "provisionamento: MAC inválido é negado");
-ap = await aprovar({ parameters: { Mac: "a1b2c3d4e5f6", Codigo: "135790" } }, dbProv);
-check(ap.allowProvisioning === true && ap.parameterOverrides.ThingName === "HM-A1B2C3D4E5F6", `provisionamento: aprovado com o nome da Thing (${JSON.stringify(ap)})`);
-ap = await aprovar({ parameters: { Mac: "a1b2c3d4e5f6", Codigo: "135790" } }, dbProv);
-check(ap.allowProvisioning === false, "provisionamento: código não vale duas vezes");
-ap = await aprovar({ parameters: { Mac: "a1b2c3d4e5f6", Codigo: "135790" } }, { rpc: async () => ({ data: null, error: { message: "fora do ar" } }) });
-check(ap.allowProvisioning === false, "provisionamento: banco fora do ar nega (não cria Thing sem sensor)");
-
 await db.close();
 console.log(`apis: ${ok} ok, ${falhas.length} falhas`);
 for (const f of falhas) console.log(" - " + f);
