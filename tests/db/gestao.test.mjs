@@ -155,7 +155,7 @@ check(await falha(() => como(SIN, `SELECT public.mudar_status_alerta($1, 'resolv
 check(!await falha(() => como(SIN, `SELECT public.mudar_status_alerta($1, 'reconhecido')`, [alv.id])), "síndico marca 'Estou vendo'");
 check(await falha(() => como(MOR, `SELECT public.mudar_status_alerta($1, 'reconhecido')`, [alv.id]), "permissão"), "morador não muda status");
 // água ainda correndo nas 2 últimas horas → continua aberto
-for (const n of [1, 2]) await db.query(`INSERT INTO public.consumo_hora (sensor_id, hora, litros, pulsos) VALUES ($1, $2, 30, 30)`, [s1.id, hr(n)]);
+for (const n of [1, 2]) await db.query(`INSERT INTO public.consumo_hora (sensor_id, hora, litros, pulsos) VALUES ($1, $2, 30, 30) ON CONFLICT (sensor_id, hora) DO UPDATE SET litros = 30, pulsos = 30`, [s1.id, hr(n)]);
 await db.query(`SELECT privado.encerrar_alertas($1::timestamptz)`, [AG]);
 let [stA] = (await db.query(`SELECT status, dados FROM public.alertas WHERE id = $1`, [alv.id])).rows;
 check(stA.status === "reconhecido", `vazamento com água correndo não fecha (${stA.status})`);
