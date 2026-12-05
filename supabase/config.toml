@@ -1,0 +1,4 @@
+project_id = "yqdpgohedxwzkghvjeca"
+
+[functions.convite]
+verify_jwt = false

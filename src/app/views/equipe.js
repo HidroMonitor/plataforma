@@ -1,0 +1,346 @@
+// Área da equipe HidroMonitor: lista, cadastro e gestão de condomínios.
+// Rotas públicas (#/equipe, #/equipe/novo, #/equipe/c/<id>[/aba]) que conferem
+// sozinhas o login e a permissão; quem grava são funções do banco que só
+// aceitam a equipe (cadastrar/excluir) ou o síndico/equipe (o resto).
+import { esc, icon, toast } from "../util.js";
+import { supa, supabaseConfigurado, chamarConvite } from "../supabase.js";
+import { montarGestao, ABAS } from "./gestao.js";
+
+const MAX_UNIDADES = 500;
+const dataBr = (d) => new Date(d).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" }).replace(".", "");
+
+// rascunho do formulário (sobrevive a trocar de tela e voltar)
+let rascunho = null;
+// convite gerado no cadastro, mostrado uma vez na página do condomínio
+let avisoCadastro = null;
+const novoRascunho = () => ({
+  nome: "", endereco: "", cidade: "",
+  andares: 4, porAndar: 3, primeiroAndar: 1, moradores: 2,
+  unidades: [],
+  fechamento_dia: 5, conta_valor: "", area_comum_pct: 10,
+  email: "",
+});
+
+/** "101, 102…" a partir de andares × unidades por andar. Andar 0 vira "T01". */
+export function gerarUnidades({ andares, porAndar, primeiroAndar, moradores }) {
+  const lista = [];
+  const larg = porAndar > 99 ? 3 : 2;
+  for (let a = primeiroAndar; a < primeiroAndar + andares; a++) {
+    for (let i = 1; i <= porAndar; i++) {
+      const n = String(i).padStart(larg, "0");
+      lista.push({ codigo: a === 0 ? `T${n}` : `${a}${n}`, andar: a, moradores });
+    }
+  }
+  return lista;
+}
+
+/** Problemas que impedem enviar (mesmas regras do banco, para avisar antes). */
+export function validar(r) {
+  const erros = [];
+  if (!r.nome.trim()) erros.push("Informe o nome do condomínio.");
+  if (!r.unidades.length) erros.push("Gere ou adicione pelo menos uma unidade.");
+  if (r.unidades.length > MAX_UNIDADES) erros.push(`No máximo ${MAX_UNIDADES} unidades por cadastro.`);
+  const vistos = new Set();
+  for (const u of r.unidades) {
+    const c = String(u.codigo).trim();
+    if (!c) { erros.push("Há uma unidade sem número."); break; }
+    if (vistos.has(c)) { erros.push(`A unidade ${c} aparece duas vezes.`); break; }
+    vistos.add(c);
+    if (!(u.moradores >= 1 && u.moradores <= 30)) { erros.push(`Moradores da unidade ${c}: de 1 a 30.`); break; }
+  }
+  if (!(r.fechamento_dia >= 1 && r.fechamento_dia <= 28)) erros.push("Dia de fechamento: de 1 a 28.");
+  if (!(r.area_comum_pct >= 0 && r.area_comum_pct <= 60)) erros.push("Área comum: de 0% a 60%.");
+  if (r.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.email)) erros.push("E-mail do síndico inválido.");
+  return erros;
+}
+
+const MSG_BANCO = [
+  [/unidades_condominio_id_codigo_key/i, "Há números de unidade repetidos."],
+  [/JWT|not authenticated|sessão/i, "Sua sessão expirou. Entre de novo."],
+];
+const traduz = (m = "") => MSG_BANCO.find(([re]) => re.test(m))?.[1] || m || "Não foi possível cadastrar agora.";
+
+function topo(email) {
+  return `
+  <header class="eq-top">
+    <a class="brand" href="#/equipe" aria-label="HidroMonitor, condomínios da equipe">
+      <img src="/img/logo-mark.webp" width="36" height="36" alt="" />
+      <span class="wordmark"><span class="w-hidro">Hidro</span><span class="w-monitor">Monitor</span></span>
+    </a>
+    <span class="eq-tag">Equipe</span>
+    ${email ? `<span class="eq-quem">${esc(email)}</span><button type="button" class="btn-sm" data-eq-sair>${icon("sair")}Sair</button>` : ""}
+  </header>`;
+}
+
+const aviso = (titulo, txt, acao = "") => `
+  <section class="card eq-aviso">
+    <h1 class="page-h">${titulo}</h1>
+    <p class="muted">${txt}</p>
+    ${acao}
+  </section>`;
+
+/** Rota da equipe. `tela` = "lista" | "novo" | "condominio". */
+export function equipe(tela = "lista", condId = null, aba = null) {
+  return {
+    titulo: tela === "novo" ? "Novo condomínio" : tela === "condominio" ? "Condomínio" : "Condomínios",
+    html: `<div class="eq" data-eq>${topo("")}<main id="conteudo" class="main eq-main" tabindex="-1"><p class="boot" role="status">Conferindo o acesso…</p></main></div>`,
+    montar(root) {
+      const casca = root.querySelector("[data-eq]");
+      const main = () => casca.querySelector("main");
+      let vivo = true;
+      let limparGestao = null;
+
+      const trocarTopo = (email) => {
+        casca.querySelector(".eq-top").outerHTML = topo(email);
+        casca.querySelector("[data-eq-sair]")?.addEventListener("click", async () => {
+          await supa().auth.signOut().catch(() => {});
+          location.hash = "#/entrar";
+        });
+      };
+
+      (async () => {
+        if (!supabaseConfigurado()) {
+          main().innerHTML = aviso("Cadastro indisponível", "O banco de dados não está configurado neste endereço.");
+          return;
+        }
+        const s = supa();
+        const { data: { user } } = await s.auth.getUser();
+        if (!vivo) return;
+        if (!user) {
+          main().innerHTML = aviso("Entre para cadastrar", "Esta área é da equipe HidroMonitor. Entre com a sua conta para cadastrar condomínios.",
+            `<a class="btn" href="#/entrar" data-eq-entrar>Entrar ${icon("seta", "ic arrow")}</a>`);
+          main().querySelector("[data-eq-entrar]").addEventListener("click", () => {
+            try { sessionStorage.setItem("hm-voltar", location.hash || "#/equipe"); } catch { /* sem armazenamento */ }
+          });
+          return;
+        }
+        trocarTopo(user.email);
+        const { data: eq } = await s.from("equipe").select("user_id").eq("user_id", user.id).maybeSingle();
+        if (!vivo) return;
+        if (!eq) {
+          main().innerHTML = aviso("Sem permissão", `A conta <strong>${esc(user.email)}</strong> não faz parte da equipe HidroMonitor. Peça para alguém da equipe incluir você.`);
+          return;
+        }
+        if (tela === "novo") telaForm();
+        else if (tela === "condominio") telaCondominio();
+        else telaLista();
+      })().catch((e) => { console.error(e); if (vivo) main().innerHTML = aviso("Algo deu errado", "Não foi possível carregar agora. Recarregue a página."); });
+
+      // ---------------- lista ----------------
+      async function telaLista() {
+        main().innerHTML = `
+          <header class="page-head"><div class="page-head-row">
+            <div><h1 class="page-h">Condomínios</h1><p class="page-sub">Abra um condomínio para editar dados, unidades, acessos e sensores.</p></div>
+            <div class="page-actions"><a class="btn" href="#/equipe/novo">Novo condomínio ${icon("seta", "ic arrow")}</a></div>
+          </div></header>
+          <section class="card card-table" aria-label="Condomínios cadastrados" data-lista><p class="boot" role="status">Carregando…</p></section>`;
+        const { data, error } = await supa().rpc("condominios_da_equipe");
+        if (!vivo) return;
+        const alvo = main().querySelector("[data-lista]");
+        if (!alvo) return;
+        if (error) { alvo.innerHTML = `<p class="form-erro">${esc(traduz(error.message))}</p>`; return; }
+        if (!data.length) {
+          alvo.innerHTML = `<div class="eq-vazio">${icon("unidades")}<p><strong>Nenhum condomínio ainda.</strong><br />Comece pelo primeiro: leva uns dois minutos.</p></div>`;
+          return;
+        }
+        alvo.innerHTML = `
+          <table class="tbl">
+            <thead><tr><th scope="col">Condomínio</th><th scope="col">Unidades</th><th scope="col">Sensores</th><th scope="col">Síndico</th><th scope="col">Cadastrado</th></tr></thead>
+            <tbody>${data.map((c) => `
+              <tr>
+                <th scope="row"><a href="#/equipe/c/${c.id}">${esc(c.nome)}</a><span class="sub">${esc(c.cidade || "—")}</span></th>
+                <td data-k="Unidades">${c.unidades}</td>
+                <td data-k="Sensores">${c.sensores}</td>
+                <td data-k="Síndico">${Number(c.sindicos) > 0 ? '<span class="chip chip-ok">Ativo</span>' : Number(c.convites_pendentes) > 0 ? '<span class="chip chip-warn">Convite enviado</span>' : '<span class="chip chip-crit">Sem síndico</span>'}</td>
+                <td data-k="Cadastrado">${dataBr(c.criado_em)}</td>
+              </tr>`).join("")}</tbody>
+          </table>`;
+      }
+
+      // ---------------- página do condomínio ----------------
+      async function telaCondominio() {
+        const { data: c } = await supa().from("condominios").select("nome, cidade").eq("id", condId).maybeSingle();
+        if (!vivo) return;
+        if (!c) { main().innerHTML = aviso("Condomínio não encontrado", "Ele pode ter sido excluído.", `<a class="btn-sm" href="#/equipe">${icon("voltar")}Condomínios</a>`); return; }
+        document.title = `${c.nome} · HidroMonitor`;
+        main().innerHTML = `
+          <header class="page-head">
+            <a class="back" href="#/equipe">${icon("voltar")}Condomínios</a>
+            <div class="page-head-row"><div><h1 class="page-h" data-nome>${esc(c.nome)}</h1><p class="page-sub">${esc(c.cidade || "")}</p></div></div>
+          </header>
+          <div data-gestao></div>`;
+        const av = avisoCadastro?.id === condId ? avisoCadastro.html : "";
+        avisoCadastro = null;
+        limparGestao = montarGestao(main().querySelector("[data-gestao]"), condId, {
+          equipe: true, base: `#/equipe/c/${condId}`, aba: ABAS.some((a) => a.id === aba) ? aba : "dados", aviso: av,
+          aoExcluir: () => { location.hash = "#/equipe"; },
+          aoMudar: async () => {
+            const { data: n } = await supa().from("condominios").select("nome").eq("id", condId).maybeSingle();
+            const h = main()?.querySelector("[data-nome]");
+            if (n && h) h.textContent = n.nome;
+          },
+        });
+      }
+
+      // ---------------- cadastro ----------------
+      function telaForm() {
+        rascunho ||= novoRascunho();
+        const r = rascunho;
+        const num = (name, val, { min, max, step = 1, suf = "", pre = "" } = {}) => `
+          <span class="${pre ? "input-pre" : "input-suf"}">${pre ? `<span aria-hidden="true">${pre}</span>` : ""}<input type="number" name="${name}" value="${esc(val)}" ${min != null ? `min="${min}"` : ""} ${max != null ? `max="${max}"` : ""} step="${step}" inputmode="decimal" />${suf ? `<span aria-hidden="true">${suf}</span>` : ""}</span>`;
+        main().innerHTML = `
+          <header class="page-head">
+            <a class="back" href="#/equipe">${icon("voltar")}Condomínios</a>
+            <div class="page-head-row"><div><h1 class="page-h">Novo condomínio</h1><p class="page-sub">Os sensores entram depois, pareando cada ESP32 com um código. Tudo aqui pode ser editado mais tarde.</p></div></div>
+          </header>
+          <form class="eq-form" data-form novalidate>
+            <section class="card eq-passo">
+              <h2 class="card-h"><span class="eq-n">1</span>Prédio</h2>
+              <label class="field"><span>Nome do condomínio</span><input name="nome" required maxlength="120" autocomplete="off" value="${esc(r.nome)}" placeholder="Residencial Primavera" /></label>
+              <div class="eq-2">
+                <label class="field"><span>Endereço <small>(opcional)</small></span><input name="endereco" maxlength="200" value="${esc(r.endereco)}" placeholder="Rua, número" /></label>
+                <label class="field"><span>Cidade <small>(opcional)</small></span><input name="cidade" maxlength="80" value="${esc(r.cidade)}" placeholder="Taquara" /></label>
+              </div>
+            </section>
+
+            <section class="card eq-passo">
+              <div class="card-head"><h2 class="card-h"><span class="eq-n">2</span>Unidades</h2><span class="card-note" data-total-un></span></div>
+              <div class="eq-gerar">
+                <label class="field"><span>Andares</span>${num("andares", r.andares, { min: 1, max: 60 })}</label>
+                <label class="field"><span>Por andar</span>${num("porAndar", r.porAndar, { min: 1, max: 40 })}</label>
+                <label class="field"><span>Primeiro andar</span>${num("primeiroAndar", r.primeiroAndar, { min: 0, max: 20 })}</label>
+                <label class="field"><span>Moradores</span>${num("moradores", r.moradores, { min: 1, max: 30, suf: "por apto" })}</label>
+                <button type="button" class="btn-sm btn-sm-solid" data-gerar>${icon("unidades")}Gerar lista</button>
+              </div>
+              <p class="hint">Gera 101, 102… por andar (andar 0 vira T01). Depois dá para editar, apagar ou incluir unidades soltas.</p>
+              <div class="eq-unidades" data-unidades></div>
+              <button type="button" class="link-btn" data-add>+ Adicionar unidade</button>
+            </section>
+
+            <section class="card eq-passo">
+              <h2 class="card-h"><span class="eq-n">3</span>Conta de água <small class="eq-opc">opcional</small></h2>
+              <div class="eq-3">
+                <label class="field"><span>Dia do fechamento</span>${num("fechamento_dia", r.fechamento_dia, { min: 1, max: 28 })}</label>
+                <label class="field"><span>Valor da conta</span>${num("conta_valor", r.conta_valor, { min: 0, step: 0.01, pre: "R$" })}</label>
+                <label class="field"><span>Área comum</span>${num("area_comum_pct", r.area_comum_pct, { min: 0, max: 60, step: 0.5, suf: "%" })}</label>
+              </div>
+              <p class="hint">Usado no rateio da conta entre as unidades. O síndico também pode ajustar depois.</p>
+            </section>
+
+            <section class="card eq-passo">
+              <h2 class="card-h"><span class="eq-n">4</span>Síndico <small class="eq-opc">opcional</small></h2>
+              <label class="field"><span>E-mail do síndico</span><input type="email" name="email" autocomplete="off" value="${esc(r.email)}" placeholder="sindico@email.com" /></label>
+              <p class="hint">Gera um convite que vale 7 dias. Mais acessos (outros síndicos, administradora, moradores) entram depois em “Acessos”.</p>
+            </section>
+
+            <div class="eq-barra">
+              <p data-resumo aria-live="polite"></p>
+              <p class="form-erro" data-erro role="alert" hidden></p>
+              <button type="submit" class="btn">Cadastrar condomínio ${icon("seta", "ic arrow")}</button>
+            </div>
+          </form>`;
+
+        const form = main().querySelector("[data-form]");
+        const caixa = form.querySelector("[data-unidades]");
+        const erro = form.querySelector("[data-erro]");
+        const mostrarErro = (m) => { erro.innerHTML = m; erro.hidden = !m; };
+
+        const resumir = () => {
+          const n = r.unidades.length;
+          form.querySelector("[data-total-un]").textContent = n ? `${n} ${n === 1 ? "unidade" : "unidades"}` : "";
+          form.querySelector("[data-resumo]").innerHTML = `<strong>${n}</strong> ${n === 1 ? "unidade" : "unidades"}${r.email ? " · convite para o síndico" : ""}`;
+        };
+
+        const desenharUnidades = () => {
+          if (!r.unidades.length) { caixa.innerHTML = `<p class="eq-sem-un">Nenhuma unidade ainda. Use “Gerar lista”.</p>`; resumir(); return; }
+          caixa.innerHTML = `
+            <div class="eq-un-head" aria-hidden="true"><span>Número</span><span>Andar</span><span>Moradores</span><span></span></div>
+            ${r.unidades.map((u, i) => `
+              <div class="eq-un" data-i="${i}">
+                <input name="u-codigo" value="${esc(u.codigo)}" maxlength="20" aria-label="Número da unidade ${i + 1}" />
+                <input name="u-andar" type="number" value="${u.andar ?? ""}" min="-5" max="200" aria-label="Andar da unidade ${esc(u.codigo)}" />
+                <input name="u-moradores" type="number" value="${u.moradores}" min="1" max="30" aria-label="Moradores da unidade ${esc(u.codigo)}" />
+                <button type="button" class="eq-del" data-del aria-label="Remover unidade ${esc(u.codigo)}">${icon("x")}</button>
+              </div>`).join("")}`;
+          resumir();
+        };
+
+        form.addEventListener("input", (e) => {
+          const t = e.target;
+          if (!erro.hidden) mostrarErro("");
+          const linha = t.closest(".eq-un");
+          if (linha) {
+            const u = r.unidades[Number(linha.dataset.i)];
+            if (t.name === "u-codigo") u.codigo = t.value;
+            if (t.name === "u-andar") u.andar = t.value === "" ? null : Number(t.value);
+            if (t.name === "u-moradores") u.moradores = Number(t.value);
+          } else if (t.name in r) {
+            r[t.name] = t.type === "number" ? (t.value === "" ? "" : Number(t.value)) : t.value;
+          }
+          resumir();
+        });
+        form.addEventListener("click", (e) => {
+          const del = e.target.closest("[data-del]");
+          if (del) {
+            const i = Number(del.closest(".eq-un").dataset.i);
+            r.unidades.splice(i, 1);
+            desenharUnidades();
+            (caixa.querySelectorAll("[data-del]")[Math.min(i, r.unidades.length - 1)] || form.querySelector("[data-add]")).focus();
+          }
+        });
+        form.querySelector("[data-gerar]").addEventListener("click", () => {
+          const andares = Math.max(1, Math.min(60, Number(r.andares) || 1));
+          const porAndar = Math.max(1, Math.min(40, Number(r.porAndar) || 1));
+          if (r.unidades.length && !confirm(`Substituir as ${r.unidades.length} unidades da lista?`)) return;
+          r.unidades = gerarUnidades({ andares, porAndar, primeiroAndar: Number(r.primeiroAndar) || 0, moradores: Math.max(1, Math.min(30, Number(r.moradores) || 1)) });
+          desenharUnidades();
+          toast(`${r.unidades.length} unidades na lista`);
+        });
+        form.querySelector("[data-add]").addEventListener("click", () => {
+          const ult = r.unidades[r.unidades.length - 1];
+          r.unidades.push({ codigo: "", andar: ult?.andar ?? null, moradores: Number(r.moradores) || 1 });
+          desenharUnidades();
+          caixa.querySelector(".eq-un:last-child input")?.focus();
+        });
+
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const erros = validar({ ...r, email: r.email.trim(), conta_valor: Number(r.conta_valor) || 0 });
+          if (erros.length) { mostrarErro(erros.map(esc).join("<br />")); return; }
+          mostrarErro("");
+          const btn = form.querySelector("[type=submit]");
+          btn.disabled = true; btn.firstChild.textContent = "Cadastrando… ";
+          const { data, error } = await supa().rpc("cadastrar_condominio", { p: {
+            nome: r.nome.trim(), endereco: r.endereco.trim(), cidade: r.cidade.trim(),
+            fechamento_dia: Number(r.fechamento_dia), conta_valor: Number(r.conta_valor) || 0, area_comum_pct: Number(r.area_comum_pct),
+            unidades: r.unidades.map((u) => ({ codigo: String(u.codigo).trim(), andar: u.andar ?? null, moradores: Number(u.moradores) || 1 })),
+            sindico: { email: r.email.trim() },
+          } });
+          if (!vivo) return;
+          if (error) { btn.disabled = false; btn.firstChild.textContent = "Cadastrar condomínio "; mostrarErro(esc(traduz(error.message))); return; }
+          rascunho = null;
+          // o convite sai pela Edge Function: vai por e-mail quando o envio estiver ligado
+          let link = data.convite_token ? `${location.origin}/app/#/convite/${data.convite_token}` : null;
+          let enviado = false;
+          if (data.sindico_email) {
+            try {
+              const c = await chamarConvite({ acao: "criar", condominio_id: data.condominio_id, email: data.sindico_email, papel: "sindico", origem: location.origin });
+              link = c.link; enviado = c.enviado;
+            } catch (err) { console.warn("[cadastro] convite pela função falhou; usando o link do cadastro", err); }
+          }
+          avisoCadastro = {
+            id: data.condominio_id,
+            html: `<div class="callout callout-ok"><p><strong>${esc(data.nome)}</strong> cadastrado.${enviado ? ` Convite enviado por e-mail para <strong>${esc(data.sindico_email)}</strong>.` : link ? ` Mande este link para <strong>${esc(data.sindico_email)}</strong> criar a senha (vale 7 dias, uso único):` : " Agora convide o síndico em “Acessos” e pareie os sensores em “Sensores”."}</p>
+              ${link && !enviado ? `<div class="copiar"><input readonly value="${esc(link)}" aria-label="Link do convite do síndico" /><button type="button" class="btn-sm btn-sm-solid" data-copiar>Copiar</button></div>` : ""}</div>`,
+          };
+          toast("Condomínio cadastrado");
+          location.hash = `#/equipe/c/${data.condominio_id}/${link ? "dados" : "acessos"}`;
+        });
+
+        desenharUnidades();
+      }
+
+      return () => { vivo = false; limparGestao?.(); };
+    },
+  };
+}

@@ -1,0 +1,41 @@
+/* ---------- Ondas decorativas ----------
+   Curvas simples, não realistas. Cada camada tem dois períodos e desliza
+   -50% em loop; camadas com velocidades e sentidos diferentes. */
+.wave {
+  position: relative; height: clamp(56px, 8vw, 128px);
+  overflow: hidden; pointer-events: none;
+}
+.wave-layer {
+  position: absolute; left: 0; bottom: 0; width: 200%; height: 100%;
+  animation: wave-slide var(--dur, 18s) linear infinite;
+}
+.wave-layer-2 { --dur: 11s; animation-direction: reverse; }
+.wave-layer-3 { --dur: 26s; }
+@keyframes wave-slide { to { transform: translateX(-50%); } }
+
+/* só linhas: entre o hero e o problema */
+.wave-lines { height: clamp(72px, 10vw, 150px); margin-bottom: calc(-1 * clamp(28px, 3vw, 48px)); }
+.wave-lines path { fill: none; stroke-width: 3; vector-effect: non-scaling-stroke; }
+.wave-lines .wave-layer-1 path { stroke: var(--ocean); opacity: 0.9; }
+.wave-lines .wave-layer-2 path { stroke: var(--sky); opacity: 0.7; }
+.wave-lines .wave-layer-3 path { stroke: var(--blue); opacity: 1; }
+
+/* profundidade entre seções: camadas preenchidas como as do rodapé. A da
+   frente tem a cor da página, então a seção seguinte nasce dela sem emenda. */
+.wave-depth { height: clamp(80px, 11vw, 170px); margin-bottom: -1px; }
+.wave-depth .wave-layer-1 { color: var(--deep); }
+.wave-depth .wave-layer-2 { color: var(--night-2); }
+.wave-depth .wave-layer-3 { color: var(--night); }
+
+/* preenchidas: a de trás mais clara, a da frente encosta na faixa seguinte */
+.wave-ice { color: var(--ice); margin-bottom: -1px; }
+.wave-foot { color: var(--night-2); margin-bottom: -1px; }
+.wave path { fill: currentColor; }
+.wave-lines path { fill: none; }
+.wave-ice .wave-layer-1 { color: var(--ocean); bottom: 4px; } /* não vaza na emenda com a faixa */
+.wave-foot .wave-layer-1 { color: var(--deep); }
+.wave-flip { transform: scaleY(-1); margin: -1px 0 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wave-layer { animation: none; }
+}

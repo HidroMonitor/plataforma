@@ -1,0 +1,36 @@
+node_modules
+dist
+.vercel
+*.log
+
+# testes (Playwright)
+test-results
+playwright-report
+
+# variáveis de ambiente (chaves do Supabase) — nunca versionar
+.env
+.env.*
+!.env.example
+!.env.exemplo
+
+.DS_Store
+.idea
+.vscode/*
+.taste-skill/inspect
+
+# gerados pelos testes e pela CLI do Supabase
+shots
+supabase/.temp
+
+# firmware publicado para o OTA (binários): fica só no servidor
+servidor/firmware/
+
+# chaves dos aparelhos geradas no cadastro: segredo, nunca versionar
+cadastros/*.chaves.json
+
+# certificados e chaves dos sensores na AWS: segredo, nunca versionar
+aws/certificados/
+aws/lambda-pulsos/node_modules/
+*.zip
+firmware/**/certificados.h
+firmware/**/claim.h

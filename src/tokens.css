@@ -1,0 +1,37 @@
+/* ---------- Tokens ----------
+   Página escura por desenho (o hidrômetro brilha sobre azul-noite).
+   Só azuis da marca + branco; sem âmbar. */
+:root {
+  --night: #00142b;      /* chão da página */
+  --night-2: #001f40;    /* um passo acima: painéis, campos */
+  --deep: #002953;       /* azul profundo da marca */
+  --blue: #1e4fa6;       /* "Hidro" */
+  --ocean: #008bcc;      /* "Monitor" */
+  --sky: #5b9bff;        /* ação: botões, links */
+  --cyan: #5fd0ff;
+  --ice: #e8effb;        /* campo claro ocasional */
+
+  --ink: #eef4ff;        /* texto principal (16:1 sobre --night) */
+  --muted: #a6bad8;      /* texto secundário (9:1 sobre --night) */
+  --on-sky: #00142b;     /* texto sobre --sky (7:1) */
+  --ink-light: #0f2440;  /* texto sobre --ice */
+  --muted-light: #3d4f68;
+
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-text: "Inter", system-ui, sans-serif;
+
+  /* cinco tamanhos */
+  --t-small: 0.9375rem;                               /* 15 */
+  --t-body: 1.0625rem;                                /* 17 */
+  --t-lead: clamp(1.25rem, 1rem + 0.7vw, 1.625rem);   /* 20–26 */
+  --t-h2: clamp(2.25rem, 1.2rem + 3.4vw, 4.25rem);    /* 36–68 */
+  --t-giant: clamp(4rem, 14.5vw, 15rem);
+  --t-title: clamp(1.75rem, 1rem + 1.9vw, 2.75rem);   /* 28–44 */
+
+  --s-1: 8px; --s-2: 16px; --s-3: 24px; --s-4: 32px; --s-6: 48px;
+  --s-8: 64px; --s-12: 96px; --s-16: 128px; --s-20: 160px;
+  --margin: clamp(20px, 3.4vw, 56px);
+  --radius: 4px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  color-scheme: dark;
+}
