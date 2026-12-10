@@ -1,7 +1,7 @@
 # Backend do HidroMonitor
 
 ```
-ESP32 (pulsos/min) ──HTTPS──▶ /api/pulsos ──▶ Supabase: registrar_pulsos()
+ESP32 (pulsos/min) ──HTTPS──▶ api.hidromonitor.com.br (servidor/ do repo HidroMonitor-hardware, no VPS) ──▶ Supabase: registrar_pulsos()
                                                  leituras → consumo_hora
 pg_cron (a cada 10 min) ──▶ rodar_ciclo_alertas() ──▶ avaliar_alertas()
         └─ alerta novo ──pg_net──▶ /api/notificar ──▶ e-mail (Resend)
@@ -31,6 +31,10 @@ Acesso (RLS): o síndico vê o próprio condomínio inteiro; o morador vê só a
 - **Sem sinal**: sensor sem contato há mais de `regras.sem_sinal_horas`. Fecha sozinho quando o sensor volta.
 - **Perda**: medidor geral `regras.perda_pct`% acima da soma das unidades no dia.
 
+Ninguém fecha alerta na mão: o síndico só marca **Estou vendo** (`mudar_status_alerta` aceita apenas `reconhecido`).
+O ciclo de 10 min fecha sozinho (`privado.encerrar_alertas`, migração `20261118000000_alertas_sem_ignorar.sql`) quando o problema acaba:
+vazamento após 1 hora sem consumo, acima do padrão quando a média de 7 dias volta ao limite, perda quando o dia volta ao limite.
+
 ## Instalação
 
 1. **Login e vínculo** (uma vez):
@@ -45,21 +49,24 @@ Acesso (RLS): o síndico vê o próprio condomínio inteiro; o morador vê só a
    ```
 4. **Segredos no Vault** (SQL Editor), para o banco chamar `/api/notificar`:
    ```sql
-   SELECT vault.create_secret('https://hidromonitor.vercel.app', 'hm_app_url');
+   SELECT vault.create_secret('https://www.hidromonitor.com.br', 'hm_app_url');
    SELECT vault.create_secret('<o mesmo valor de NOTIFICAR_SEGREDO>', 'hm_notificar_segredo');
    ```
 5. **Variáveis no Vercel:** todas as do `.env.example`. Depois, um novo deploy.
-6. **Cadastrar um condomínio:** pelo painel, em `/app/#/equipe` (só contas da tabela `equipe`). Unidades, acessos e sensores ficam em cada condomínio; os sensores entram pelo pareamento (veja `docs/esp32-pareamento.md`). O script `npm run cadastrar` continua existindo para cadastros em lote com chaves HTTPS.
+6. **Cadastrar um condomínio:** pelo painel, em `/app/#/equipe` (só contas da tabela `equipe`). Unidades, acessos e sensores ficam em cada condomínio; os sensores entram pelo pareamento (veja `docs/esp32-pareamento.md` no repo `HidroMonitor-hardware`). O script `npm run cadastrar` continua existindo para cadastros em lote com chaves HTTPS.
 7. **Testar sem hardware:** `npm run simular -- cadastros/meu-predio.chaves.json --passado 48`.
 
 ## Testes
-- `npm run test:db` — a migração num Postgres embutido (PGlite): entrada de pulsos, regras de acesso por papel e os quatro alertas.
-- `npm run test:api` — validação e segurança das funções em `api/`; `/api/pulsos` ponta a ponta até o banco.
+- `npm run test:db` — as migrações num Postgres embutido (PGlite): pulsos, acessos por papel, alertas, cadastro, gestão, válvula.
+- O teste do servidor dos sensores (`npm run test:servidor`) fica no repo `HidroMonitor-hardware`, junto do `servidor/`; ele usa as migrações deste repo.
+- `npm run test:api` — validação e segurança das funções em `api/`.
+- `npm run test:painel` — o painel no navegador (Playwright), com `npm run preview` na porta 4173.
 
 ## Painel (/app) ligado ao banco
 - `src/app/supabase.js`: cliente do navegador (chave *publishable*; sem as variáveis `VITE_SUPABASE_*` o painel funciona só em demonstração).
 - `src/app/fonte.js`: `buscarReal()` lê o que a RLS libera para o usuário e `montarDados()` converte para o mesmo formato da demonstração (`data.js`). As telas não sabem de onde vêm os dados.
-- `src/app/store.js`: as ações gravam no banco no modo real: status de alerta (`mudar_status_alerta`), valor da conta e área comum, regras e dados do prédio.
+- `src/app/store.js`: as ações gravam no banco no modo real: "Estou vendo" no alerta (`mudar_status_alerta`), valor da conta e área comum, regras e dados do prédio.
+- Válvulas: `#/s/valvulas` e a aba Sensores da gestão abrem/fecham pela função `comandar_valvula`; a placa obedece no próximo envio.
 - Login por e-mail e senha, "esqueci a senha" (link volta para `/app/` com PKCE), tela de convite `#/convite/<token>` e "sem acesso".
 - Tempo real: mudanças em `consumo_hora`, `alertas` e `sensores` redesenham o painel (em lote, a cada ~4 s).
 - Na tela da unidade, o síndico vê quem tem acesso e convida moradores por e-mail.
@@ -67,6 +74,6 @@ Acesso (RLS): o síndico vê o próprio condomínio inteiro; o morador vê só a
 
 ## Colocar no ar (checklist)
 1. Vercel → Settings → Environment Variables: todas as do `.env.example`, inclusive `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY` (precisam estar lá **antes** do build).
-2. Supabase → Authentication → URL Configuration: *Site URL* `https://hidromonitor.vercel.app` e, em *Redirect URLs*, `https://hidromonitor.vercel.app/app/`.
+2. Supabase → Authentication → URL Configuration: *Site URL* `https://www.hidromonitor.com.br` e, em *Redirect URLs*, `https://www.hidromonitor.com.br/app/` (o endereço `hidromonitor.vercel.app` também responde).
 3. Vault (passo 4 da instalação) com `hm_app_url` e `hm_notificar_segredo`.
 4. Cadastrar o condomínio (passo 6) e abrir o link do convite do síndico.

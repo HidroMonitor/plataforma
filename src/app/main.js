@@ -29,6 +29,7 @@ const ROTAS = [
   { re: /^\/sem-acesso$/, perfil: "*", view: semAcesso },
   { re: /^\/equipe$/, perfil: "*", view: () => equipe("lista") },
   { re: /^\/equipe\/novo$/, perfil: "*", view: () => equipe("novo") },
+  { re: /^\/equipe\/firmware$/, perfil: "*", view: () => equipe("firmware") },
   { re: /^\/equipe\/c\/([\w-]+)(?:\/(\w+))?$/, perfil: "*", view: (id, aba) => equipe("condominio", id, aba) },
   { re: /^\/s$/, perfil: "sindico", nav: "visao", view: S.visao },
   { re: /^\/s\/unidades$/, perfil: "sindico", nav: "unidades", view: S.unidades },

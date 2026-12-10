@@ -2,7 +2,7 @@
 // Rotas públicas (#/equipe, #/equipe/novo, #/equipe/c/<id>[/aba]) que conferem
 // sozinhas o login e a permissão; quem grava são funções do banco que só
 // aceitam a equipe (cadastrar/excluir) ou o síndico/equipe (o resto).
-import { esc, icon, toast } from "../util.js";
+import { esc, icon, toast, haQuanto } from "../util.js";
 import { supa, supabaseConfigurado, chamarConvite } from "../supabase.js";
 import { montarGestao, ABAS } from "./gestao.js";
 
@@ -79,10 +79,20 @@ const aviso = (titulo, txt, acao = "") => `
     ${acao}
   </section>`;
 
-/** Rota da equipe. `tela` = "lista" | "novo" | "condominio". */
+/** Versão "X.Y.Z" gravada no binário do firmware ("https-X.Y.Z\0"), ou null se não houver exatamente uma. */
+export function versaoDoBinario(bytes) {
+  if (bytes[0] !== 0xe9) return null;
+  const txt = new TextDecoder("latin1").decode(bytes);
+  const achadas = [...new Set([...txt.matchAll(/https-(\d{1,6}\.\d{1,6}\.\d{1,6})\0/g)].map((m) => m[1]))];
+  return achadas.length === 1 ? achadas[0] : null;
+}
+const mb = (n) => `${(n / 1048576).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} MB`;
+const RESULTADO_OTA = { sucesso: ["chip-ok", "Atualizou"], falha: ["chip-crit", "Falhou"], rollback: ["chip-crit", "Voltou à anterior"] };
+
+/** Rota da equipe. `tela` = "lista" | "novo" | "condominio" | "firmware". */
 export function equipe(tela = "lista", condId = null, aba = null) {
   return {
-    titulo: tela === "novo" ? "Novo condomínio" : tela === "condominio" ? "Condomínio" : "Condomínios",
+    titulo: tela === "novo" ? "Novo condomínio" : tela === "condominio" ? "Condomínio" : tela === "firmware" ? "Firmware" : "Condomínios",
     html: `<div class="eq" data-eq>${topo("")}<main id="conteudo" class="main eq-main" tabindex="-1"><p class="boot" role="status">Conferindo o acesso…</p></main></div>`,
     montar(root) {
       const casca = root.querySelector("[data-eq]");
@@ -123,6 +133,7 @@ export function equipe(tela = "lista", condId = null, aba = null) {
         }
         if (tela === "novo") telaForm();
         else if (tela === "condominio") telaCondominio();
+        else if (tela === "firmware") telaFirmware();
         else telaLista();
       })().catch((e) => { console.error(e); if (vivo) main().innerHTML = aviso("Algo deu errado", "Não foi possível carregar agora. Recarregue a página."); });
 
@@ -131,7 +142,7 @@ export function equipe(tela = "lista", condId = null, aba = null) {
         main().innerHTML = `
           <header class="page-head"><div class="page-head-row">
             <div><h1 class="page-h">Condomínios</h1><p class="page-sub">Abra um condomínio para editar dados, unidades, acessos e sensores.</p></div>
-            <div class="page-actions"><a class="btn" href="#/equipe/novo">Novo condomínio ${icon("seta", "ic arrow")}</a></div>
+            <div class="page-actions"><a class="btn-sm" href="#/equipe/firmware">${icon("sensor")}Firmware</a><a class="btn" href="#/equipe/novo">Novo condomínio ${icon("seta", "ic arrow")}</a></div>
           </div></header>
           <section class="card card-table" aria-label="Condomínios cadastrados" data-lista><p class="boot" role="status">Carregando…</p></section>`;
         const { data, error } = await supa().rpc("condominios_da_equipe");
@@ -179,6 +190,112 @@ export function equipe(tela = "lista", condId = null, aba = null) {
             const h = main()?.querySelector("[data-nome]");
             if (n && h) h.textContent = n.nome;
           },
+        });
+      }
+
+      // ---------------- firmware (OTA) ----------------
+      async function telaFirmware() {
+        main().innerHTML = `
+          <header class="page-head">
+            <a class="back" href="#/equipe">${icon("voltar")}Condomínios</a>
+            <div class="page-head-row"><div><h1 class="page-h">Firmware</h1><p class="page-sub">Publique a versão nova e as placas atualizam sozinhas pela internet. Cada uma espera a água parar e a válvula estar aberta, e volta para a versão anterior se a nova não funcionar.</p></div></div>
+          </header>
+          <section class="card fw-pub">
+            <div class="card-head"><h2 class="card-h">Publicar versão nova</h2><span class="card-note" data-atual></span></div>
+            <form class="fw-form" data-pub novalidate>
+              <label class="field"><span>Arquivo .ino.bin</span><input type="file" name="arq" accept=".bin,application/octet-stream" /></label>
+              <p class="hint" data-info>Arduino IDE → <strong>Sketch → Exportar binário compilado</strong> → use o <code>hidromonitor-esp32-https.ino.bin</code> (não o <code>merged</code>). Antes, suba <code>VERSAO_SEMVER</code> no código.</p>
+              <label class="switch"><input type="checkbox" name="todos" checked /><span class="switch-ui" aria-hidden="true"></span><span><strong>Atualizar todas agora</strong><small>Desligado, cada placa pega a versão nova em até 6 h</small></span></label>
+              <p class="form-erro" role="alert" hidden></p>
+              <span class="gs-btns"><button type="submit" class="btn-sm btn-sm-solid" disabled>${icon("baixar")}Publicar</button></span>
+            </form>
+          </section>
+          <section class="card card-table" aria-label="Placas" data-placas><p class="boot" role="status">Carregando…</p></section>
+          <section class="card card-table" aria-label="Versões publicadas" data-versoes></section>`;
+        const f = main().querySelector("[data-pub]");
+        const info = f.querySelector("[data-info]"); const er = f.querySelector(".form-erro"); const btn = f.querySelector("button");
+        let escolhido = null;
+        const erro = (m) => { er.textContent = m; er.hidden = !m; };
+
+        f.arq.addEventListener("change", async () => {
+          escolhido = null; btn.disabled = true; erro("");
+          const arq = f.arq.files[0];
+          if (!arq) return;
+          const bytes = new Uint8Array(await arq.arrayBuffer());
+          const versao = versaoDoBinario(bytes);
+          if (!versao) { erro("Esse arquivo não é o firmware do HidroMonitor (use o .ino.bin exportado pela Arduino IDE)."); return; }
+          escolhido = { arq, versao };
+          info.innerHTML = `Versão <strong>${esc(versao)}</strong> · ${mb(arq.size)}`;
+          btn.disabled = false;
+          btn.innerHTML = `${icon("baixar")}Publicar ${esc(versao)}`;
+        });
+        f.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          if (!escolhido) return;
+          const todos = f.todos.checked;
+          if (!confirm(`Publicar o firmware ${escolhido.versao}?${todos ? " Todas as placas vão procurar a versão nova no próximo envio (até 1 min)." : ""}`)) return;
+          btn.disabled = true; erro("");
+          try {
+            const b64 = await new Promise((ok, falha) => { const l = new FileReader(); l.onload = () => ok(String(l.result).split(",")[1]); l.onerror = falha; l.readAsDataURL(escolhido.arq); });
+            const { data, error } = await supa().rpc("publicar_firmware", { p_binario_base64: b64, p_atualizar_todos: todos });
+            if (error) throw error;
+            toast(`Firmware ${data.versao} publicado${data.placas_avisadas ? ` · ${data.placas_avisadas} ${data.placas_avisadas === 1 ? "placa avisada" : "placas avisadas"}` : ""}`);
+            f.reset(); escolhido = null; btn.innerHTML = `${icon("baixar")}Publicar`;
+            info.textContent = "Publicado. Acompanhe abaixo: cada placa mostra o resultado depois de reiniciar.";
+            await carregarFw();
+          } catch (err) { erro(err.message || "Não foi possível publicar agora."); btn.disabled = false; }
+        });
+        await carregarFw();
+      }
+
+      async function carregarFw() {
+        const { data, error } = await supa().rpc("firmware_painel");
+        if (!vivo) return;
+        const alvoP = main().querySelector("[data-placas]"); const alvoV = main().querySelector("[data-versoes]");
+        if (!alvoP) return;
+        if (error) { alvoP.innerHTML = `<p class="form-erro">${esc(traduz(error.message))}</p>`; return; }
+        const atual = data.versoes[0]?.versao;
+        main().querySelector("[data-atual]").textContent = atual ? `Publicada: ${atual}` : "Nenhuma publicada ainda";
+        const verPlaca = (p) => p.ota?.versao || String(p.firmware || "").replace(/^https-/, "") || "—";
+        const temOta = (p) => Boolean(p.ota?.versao);
+        alvoP.innerHTML = `
+          <div class="card-head"><h2 class="card-h">Placas</h2><button type="button" class="btn-sm" data-todas ${data.placas.length && atual ? "" : "disabled"}>${icon("troca")}Atualizar todas agora</button></div>
+          ${data.placas.length ? `
+          <table class="tbl">
+            <thead><tr><th scope="col">Placa</th><th scope="col">Condomínio</th><th scope="col">Versão</th><th scope="col">Última atualização</th><th scope="col">Último envio</th></tr></thead>
+            <tbody>${data.placas.map((p) => {
+              const [cls, txt] = RESULTADO_OTA[p.ota?.resultado] || [];
+              const naVersao = atual && verPlaca(p) === atual;
+              return `
+              <tr>
+                <th scope="row"><code>${esc(p.serial)}</code></th>
+                <td data-k="Condomínio"><a href="#/equipe/c/${p.condominio_id}/sensores">${esc(p.condominio)}</a></td>
+                <td data-k="Versão">${esc(verPlaca(p))}${naVersao ? ' <span class="chip chip-ok">em dia</span>' : ""}${!temOta(p) ? '<span class="sub txt-warn">sem OTA: grave a 1.4.0 por USB</span>' : ""}</td>
+                <td data-k="Última atualização">${p.pedido_em ? '<span class="chip chip-warn">Pedido enviado</span><span class="sub">aguardando o próximo envio</span>' : ""}${txt ? `<span class="chip ${cls}">${txt}${p.ota.alvo ? ` ${esc(p.ota.alvo)}` : ""}</span>` : ""}${p.ota?.adiada ? `<span class="sub">adiada: ${esc(p.ota.adiada)}</span>` : ""}${p.ota?.motivo && p.ota?.resultado !== "sucesso" ? `<span class="sub">${esc(p.ota.motivo)}</span>` : ""}${!p.pedido_em && !txt && !p.ota?.adiada ? "—" : ""}</td>
+                <td data-k="Último envio">${p.ultimo_contato ? haQuanto(new Date(p.ultimo_contato)) : "—"}</td>
+              </tr>`;
+            }).join("")}</tbody>
+          </table>` : `<p class="empty">${icon("sensor")}Nenhuma placa pareada ainda.</p>`}`;
+        alvoV.innerHTML = `
+          <div class="card-head"><h2 class="card-h">Versões publicadas</h2></div>
+          ${data.versoes.length ? `
+          <table class="tbl">
+            <thead><tr><th scope="col">Versão</th><th scope="col">Tamanho</th><th scope="col">Publicada</th><th scope="col">SHA-256</th></tr></thead>
+            <tbody>${data.versoes.map((v, i) => `
+              <tr>
+                <th scope="row">${esc(v.versao)}${i === 0 ? ' <span class="chip chip-ok">atual</span>' : ""}</th>
+                <td data-k="Tamanho">${mb(v.tamanho)}</td>
+                <td data-k="Publicada">${dataBr(v.publicado_em)}</td>
+                <td data-k="SHA-256"><code title="${esc(v.sha256)}">${esc(v.sha256.slice(0, 12))}…</code></td>
+              </tr>`).join("")}</tbody>
+          </table>` : `<p class="empty">Nenhuma versão publicada. A primeira entra pelo formulário acima.</p>`}`;
+        alvoP.querySelector("[data-todas]")?.addEventListener("click", async (ev) => {
+          if (!confirm(`Pedir para todas as ${data.placas.length} placas procurarem a versão ${atual} agora? Placas já nessa versão não fazem nada.`)) return;
+          ev.currentTarget.disabled = true;
+          const { data: n, error: e2 } = await supa().rpc("pedir_atualizacao_todos");
+          if (e2) { toast(traduz(e2.message)); ev.currentTarget.disabled = false; return; }
+          toast(`${n} ${n === 1 ? "placa avisada" : "placas avisadas"}`);
+          await carregarFw();
         });
       }
 

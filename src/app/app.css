@@ -790,7 +790,7 @@ body.is-dragging-w { user-select: none; cursor: grabbing; }
   .gs-codigo { grid-template-columns: 1fr; }
 }
 @media (max-width: 719px) {
-  .gs-tbl .gs-td-acoes { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; gap: 8px; padding-top: 8px; }
+  .gs-tbl .gs-td-acoes { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; gap: 8px; padding-top: 8px; flex-wrap: wrap; white-space: normal; }
   .gs-tbl .gs-td-acoes::before { content: none; }
   .gs-td-acoes .btn-sm + .btn-sm { margin-left: 0; }
   .gs-btn-x { width: 44px; justify-content: center; }
@@ -845,3 +845,10 @@ body.is-dragging-w { user-select: none; cursor: grabbing; }
 .valv-sem summary { cursor: pointer; font-weight: 600; min-height: 32px; display: flex; align-items: center; gap: 8px; }
 .valv-sem ul { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 6px; color: var(--muted); font-size: 0.875rem; }
 .valv-sem .valv-serial { display: inline; margin-left: 6px; }
+
+/* Firmware (equipe) */
+.fw-pub { margin-bottom: 16px; }
+.fw-form { display: grid; gap: 12px; max-width: 560px; }
+.fw-form input[type="file"] { padding: 10px; }
+[data-placas], [data-versoes] { margin-bottom: 16px; }
+[data-placas] .card-head, [data-versoes] .card-head { padding: 16px 18px 0; }

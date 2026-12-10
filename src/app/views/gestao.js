@@ -66,7 +66,7 @@ export function montarGestao(alvo, condId, { equipe = false, base, aba = "dados"
     if (!cond) throw new Error("Condomínio não encontrado ou sem acesso.");
     const ids = sensores.map((x) => x.id);
     const [configs, acessos] = await Promise.all([
-      ids.length ? unica(s.from("sensor_config").select("sensor_id, versao, wifi_ssid, pedido_em, entregue_em, resultado, resultado_em, valvula_cmd, valvula_versao, valvula_pedido_em, valvula_estado, valvula_versao_aplicada, valvula_relatada_em").in("sensor_id", ids)) : [],
+      ids.length ? unica(s.from("sensor_config").select("sensor_id, versao, wifi_ssid, pedido_em, entregue_em, resultado, resultado_em, valvula_cmd, valvula_versao, valvula_pedido_em, valvula_estado, valvula_versao_aplicada, valvula_relatada_em, ota_pedido_em, estado_aparelho").in("sensor_id", ids)) : [],
       rpc("acessos_condominio", { p_condominio: condId }),
     ]);
     d = { cond, unidades, sensores, configs: new Map(configs.map((c) => [c.sensor_id, c])), acessos };
@@ -346,6 +346,17 @@ export function montarGestao(alvo, condId, { equipe = false, base, aba = "dados"
     return `<span class="sub txt-warn">Trocando para “${esc(cfg.wifi_ssid)}”… ${cfg.entregue_em ? "enviado ao aparelho" : "aguardando o próximo envio"}</span>`;
   }
 
+  /** Versão do firmware e resultado da última atualização remota. */
+  function fwTxt(s, cfg) {
+    const ota = cfg?.estado_aparelho?.ota;
+    const v = ota?.versao || String(s.firmware || "").replace(/^https-/, "");
+    if (!v) return "";
+    if (cfg?.ota_pedido_em) return `<span class="sub txt-warn">Firmware ${esc(v)} · procurando versão nova no próximo envio</span>`;
+    if (ota?.resultado === "rollback" || ota?.resultado === "falha") return `<span class="sub txt-crit">Firmware ${esc(v)} · a atualização${ota.alvo ? ` para ${esc(ota.alvo)}` : ""} falhou</span>`;
+    if (ota?.adiada) return `<span class="sub">Firmware ${esc(v)} · atualização adiada: ${esc(ota.adiada)}</span>`;
+    return `<span class="sub">Firmware ${esc(v)}</span>`;
+  }
+
   /** Estado da válvula de um sensor: sem válvula, aberta, fechada ou aguardando o aparelho. */
   function infoValvula(cfg) {
     const tem = Boolean(cfg && (cfg.valvula_estado || cfg.valvula_cmd));
@@ -384,7 +395,7 @@ export function montarGestao(alvo, condId, { equipe = false, base, aba = "dados"
           <thead><tr><th scope="col">Sensor</th><th scope="col">Onde</th><th scope="col">Situação</th><th scope="col">Último envio</th><th scope="col">Válvula</th><th scope="col"><span class="sr-only">Ações</span></th></tr></thead>
           <tbody>${ss.map((s) => `
             <tr data-s="${s.id}">
-              <th scope="row"><code>${esc(s.serial)}</code>${wifiTxt(d.configs.get(s.id))}</th>
+              <th scope="row"><code>${esc(s.serial)}</code>${fwTxt(s, d.configs.get(s.id))}${wifiTxt(d.configs.get(s.id))}</th>
               <td data-k="Onde">${s.tipo === "geral" ? "Medidor geral" : nomeUnidade(s.unidade_id) ? `Apto ${esc(nomeUnidade(s.unidade_id))}` : '<span class="txt-warn">Sem unidade</span>'}</td>
               <td data-k="Situação">${situacao(s)}</td>
               <td data-k="Último envio">${s.ultimo_contato ? haQuanto(new Date(s.ultimo_contato)) : "—"}${s.ultimo_rssi != null ? `<span class="sub">${s.ultimo_rssi} dBm</span>` : ""}</td>
@@ -394,7 +405,7 @@ export function montarGestao(alvo, condId, { equipe = false, base, aba = "dados"
                 if (!v.tem) return "";
                 const fechar = v.desejado !== "fechada";
                 return `<button type="button" class="btn-sm ${fechar ? "gs-btn-fechar" : "btn-sm-solid"}" data-valvula="${fechar ? "fechada" : "aberta"}">${icon("gota")}${fechar ? "Fechar água" : "Abrir água"}</button>`;
-              })()}<button type="button" class="btn-sm" data-wifi>${icon("wifi")}Wi-Fi</button><button type="button" class="btn-sm gs-btn-x" data-remover aria-label="Remover sensor ${esc(s.serial)}">${icon("x")}</button></td>
+              })()}${d.configs.get(s.id)?.estado_aparelho?.ota?.versao ? `<button type="button" class="btn-sm" data-fw ${d.configs.get(s.id).ota_pedido_em ? "disabled" : ""}>${icon("troca")}${d.configs.get(s.id).ota_pedido_em ? "Atualização pedida" : "Atualizar firmware"}</button>` : ""}<button type="button" class="btn-sm" data-wifi>${icon("wifi")}Wi-Fi</button><button type="button" class="btn-sm gs-btn-x" data-remover aria-label="Remover sensor ${esc(s.serial)}">${icon("x")}</button></td>
             </tr>
             <tr class="gs-res-linha" hidden data-wifi-de="${s.id}"><td colspan="6"></td></tr>`).join("")}</tbody>
         </table>` : `<p class="empty">${icon("sensor")}Nenhum sensor pareado ainda.</p>`}
@@ -436,6 +447,12 @@ export function montarGestao(alvo, condId, { equipe = false, base, aba = "dados"
           mudou(); await recarregar();
           esperarValvula();
         } catch (err) { toast(err.message); ev.currentTarget.disabled = false; }
+      });
+      tr.querySelector("[data-fw]")?.addEventListener("click", async (ev) => {
+        if (!confirm(`Atualizar o firmware do sensor ${s.serial}? No próximo envio (até 1 min) ele procura a versão nova publicada; se houver água correndo ou a válvula estiver fechada, espera e tenta de novo. Se já estiver na versão mais nova, nada muda.`)) return;
+        ev.currentTarget.disabled = true;
+        try { await rpc("pedir_atualizacao_firmware", { p_sensor: s.id }); toast("Pedido enviado ao sensor"); await recarregar(); }
+        catch (err) { toast(err.message); ev.currentTarget.disabled = false; }
       });
       tr.querySelector("[data-wifi]").addEventListener("click", () => {
         const linha = p.querySelector(`[data-wifi-de="${s.id}"]`);
