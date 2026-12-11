@@ -6,6 +6,8 @@ import { resolve } from "node:path";
 // Os endpoints em api/ rodam como funções serverless do Vercel.
 export default defineConfig({
   build: {
+    // Fica sob /app/ para a landing repassar /app/* sem colidir com os /assets dela (mesmo domínio).
+    assetsDir: "app/assets",
     rollupOptions: {
       input: {
         app: resolve(import.meta.dirname, "app/index.html"),
