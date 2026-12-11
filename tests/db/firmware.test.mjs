@@ -69,6 +69,29 @@ check(m.m.versao === "1.10.0" && m.m.arquivo === "hidromonitor-https-1.10.0.bin"
 const [b64] = (await db.query(`SELECT public.firmware_binario('1.4.1') b`)).rows;
 check(Buffer.from(b64.b, "base64").equals(b1), "binário volta idêntico");
 
+// placas de teste: a versão em teste vai só para elas até ser liberada
+const ids = Object.fromEntries((await db.query(`SELECT serial, id FROM public.sensores`)).rows.map((x) => [x.serial, x.id]));
+await db.query(`INSERT INTO public.sensor_chaves (sensor_id, chave_hash) VALUES ($1, encode(sha256('chave-a'), 'hex'))`, [ids["HM-A"]]);
+const manif = async (serial = null, chave = null) => (await db.query(`SELECT public.firmware_publicado($1, $2) m`, [serial, chave])).rows[0].m?.versao;
+check((await erro(() => como(SIN, `SELECT public.marcar_placa_teste($1, true) r`, [ids["HM-A"]]))).includes("equipe"), "síndico não marca placa de teste");
+await como(EQ, `SELECT public.marcar_placa_teste($1, true) r`, [ids["HM-A"]]);
+await db.query(`UPDATE public.sensor_config SET ota_pedido_em = NULL`);
+r = await como(EQ, `SELECT public.publicar_firmware($1, true, true) AS r`, [bin("1.11.0").toString("base64")]);
+check(r.so_teste && r.placas_avisadas === 1, `em teste avisa só a placa de teste (${JSON.stringify(r)})`);
+check((await db.query(`SELECT count(*)::int n FROM public.sensor_config WHERE ota_pedido_em IS NOT NULL`)).rows[0].n === 1, "só 1 pedido de atualizar");
+check(await manif("HM-A", "chave-a") === "1.11.0", "placa de teste recebe a versão em teste");
+check(await manif() === "1.10.0" && await manif("HM-B") === "1.10.0", "as outras (e quem não se identifica) ficam na liberada");
+check(await manif("HM-A", "chave-errada") === "1.10.0", "serial de teste com chave errada não pega a versão em teste");
+check((await erro(() => pub(EQ, bin("1.10.5")))).includes("não é maior"), "versão nova tem que passar a que está em teste");
+check((await erro(() => como(SIN, `SELECT public.liberar_firmware('1.11.0') r`))).includes("equipe"), "síndico não libera");
+r = await como(EQ, `SELECT public.liberar_firmware('1.11.0', true) r`);
+check(r.ok && r.placas_avisadas === 2 && await manif() === "1.11.0", `liberada: todas recebem (${JSON.stringify(r)})`);
+check((await erro(() => como(EQ, `SELECT public.liberar_firmware('1.11.0') r`))).includes("já foi liberada"), "não libera duas vezes");
+const p2 = await como(EQ, `SELECT public.firmware_painel() r`);
+check(p2.placas[0].serial === "HM-A" && p2.placas[0].teste === true && p2.versoes[0].liberada_em, "painel mostra placa de teste primeiro e a liberação");
+await como(EQ, `SELECT public.marcar_placa_teste($1, false) r`, [ids["HM-A"]]);
+check((await db.query(`SELECT placa_teste FROM public.sensores WHERE id = $1`, [ids["HM-A"]])).rows[0].placa_teste === false, "desmarca placa de teste");
+
 await db.close();
 console.log(`firmware: ${ok} ok, ${falhas.length} falhas`);
 for (const f of falhas) console.log(" - " + f);

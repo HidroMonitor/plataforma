@@ -205,7 +205,8 @@ export function equipe(tela = "lista", condId = null, aba = null) {
             <form class="fw-form" data-pub novalidate>
               <label class="field"><span>Arquivo .ino.bin</span><input type="file" name="arq" accept=".bin,application/octet-stream" /></label>
               <p class="hint" data-info>Arduino IDE → <strong>Sketch → Exportar binário compilado</strong> → use o <code>hidromonitor-esp32-https.ino.bin</code> (não o <code>merged</code>). Antes, suba <code>VERSAO_SEMVER</code> no código.</p>
-              <label class="switch"><input type="checkbox" name="todos" checked /><span class="switch-ui" aria-hidden="true"></span><span><strong>Atualizar todas agora</strong><small>Desligado, cada placa pega a versão nova em até 6 h</small></span></label>
+              <label class="switch"><input type="checkbox" name="todos" checked /><span class="switch-ui" aria-hidden="true"></span><span><strong>Atualizar agora</strong><small>Desligado, cada placa pega a versão nova em até 6 h</small></span></label>
+              <label class="switch"><input type="checkbox" name="teste" checked /><span class="switch-ui" aria-hidden="true"></span><span><strong>Só nas placas de teste</strong><small>As outras recebem quando você clicar em "Liberar para todas"</small></span></label>
               <p class="form-erro" role="alert" hidden></p>
               <span class="gs-btns"><button type="submit" class="btn-sm btn-sm-solid" disabled>${icon("baixar")}Publicar</button></span>
             </form>
@@ -232,14 +233,14 @@ export function equipe(tela = "lista", condId = null, aba = null) {
         f.addEventListener("submit", async (e) => {
           e.preventDefault();
           if (!escolhido) return;
-          const todos = f.todos.checked;
-          if (!confirm(`Publicar o firmware ${escolhido.versao}?${todos ? " Todas as placas vão procurar a versão nova no próximo envio (até 1 min)." : ""}`)) return;
+          const todos = f.todos.checked; const soTeste = f.teste.checked;
+          if (!confirm(`Publicar o firmware ${escolhido.versao} ${soTeste ? "só nas placas de teste" : "para TODAS as placas"}?${todos ? " Elas procuram a versão nova no próximo envio (até 1 min)." : ""}`)) return;
           btn.disabled = true; erro("");
           try {
             const b64 = await new Promise((ok, falha) => { const l = new FileReader(); l.onload = () => ok(String(l.result).split(",")[1]); l.onerror = falha; l.readAsDataURL(escolhido.arq); });
-            const { data, error } = await supa().rpc("publicar_firmware", { p_binario_base64: b64, p_atualizar_todos: todos });
+            const { data, error } = await supa().rpc("publicar_firmware", { p_binario_base64: b64, p_atualizar_todos: todos, p_so_teste: soTeste });
             if (error) throw error;
-            toast(`Firmware ${data.versao} publicado${data.placas_avisadas ? ` · ${data.placas_avisadas} ${data.placas_avisadas === 1 ? "placa avisada" : "placas avisadas"}` : ""}`);
+            toast(`Firmware ${data.versao} publicado${data.so_teste ? " em teste" : ""}${data.placas_avisadas ? ` · ${data.placas_avisadas} ${data.placas_avisadas === 1 ? "placa avisada" : "placas avisadas"}` : ""}`);
             f.reset(); escolhido = null; btn.innerHTML = `${icon("baixar")}Publicar`;
             info.textContent = "Publicado. Acompanhe abaixo: cada placa mostra o resultado depois de reiniciar.";
             await carregarFw();
@@ -254,21 +255,24 @@ export function equipe(tela = "lista", condId = null, aba = null) {
         const alvoP = main().querySelector("[data-placas]"); const alvoV = main().querySelector("[data-versoes]");
         if (!alvoP) return;
         if (error) { alvoP.innerHTML = `<p class="form-erro">${esc(traduz(error.message))}</p>`; return; }
-        const atual = data.versoes[0]?.versao;
-        main().querySelector("[data-atual]").textContent = atual ? `Publicada: ${atual}` : "Nenhuma publicada ainda";
+        const atual = data.versoes.find((v) => v.liberada_em)?.versao;   // a que todas recebem
+        const emTeste = data.versoes[0] && !data.versoes[0].liberada_em ? data.versoes[0].versao : null;   // a que só as de teste recebem
+        main().querySelector("[data-atual]").textContent = [atual ? `Liberada: ${atual}` : "", emTeste ? `Em teste: ${emTeste}` : ""].filter(Boolean).join(" · ") || "Nenhuma publicada ainda";
         const verPlaca = (p) => p.ota?.versao || String(p.firmware || "").replace(/^https-/, "") || "—";
         const temOta = (p) => Boolean(p.ota?.versao);
         alvoP.innerHTML = `
           <div class="card-head"><h2 class="card-h">Placas</h2><button type="button" class="btn-sm" data-todas ${data.placas.length && atual ? "" : "disabled"}>${icon("troca")}Atualizar todas agora</button></div>
           ${data.placas.length ? `
           <table class="tbl">
-            <thead><tr><th scope="col">Placa</th><th scope="col">Condomínio</th><th scope="col">Versão</th><th scope="col">Última atualização</th><th scope="col">Último envio</th></tr></thead>
+            <thead><tr><th scope="col">Placa</th><th scope="col">Teste</th><th scope="col">Condomínio</th><th scope="col">Versão</th><th scope="col">Última atualização</th><th scope="col">Último envio</th></tr></thead>
             <tbody>${data.placas.map((p) => {
               const [cls, txt] = RESULTADO_OTA[p.ota?.resultado] || [];
-              const naVersao = atual && verPlaca(p) === atual;
+              const alvo = p.teste ? emTeste || atual : atual;
+              const naVersao = alvo && verPlaca(p) === alvo;
               return `
               <tr>
                 <th scope="row"><code>${esc(p.serial)}</code></th>
+                <td data-k="Teste"><label class="chk"><input type="checkbox" data-teste="${p.id}" ${p.teste ? "checked" : ""} aria-label="Placa de teste ${esc(p.serial)}" /> ${p.teste ? '<span class="chip chip-warn">teste</span>' : ""}</label></td>
                 <td data-k="Condomínio"><a href="#/equipe/c/${p.condominio_id}/sensores">${esc(p.condominio)}</a></td>
                 <td data-k="Versão">${esc(verPlaca(p))}${naVersao ? ' <span class="chip chip-ok">em dia</span>' : ""}${!temOta(p) ? '<span class="sub txt-warn">sem OTA: grave a 1.4.0 por USB</span>' : ""}</td>
                 <td data-k="Última atualização">${p.pedido_em ? '<span class="chip chip-warn">Pedido enviado</span><span class="sub">aguardando o próximo envio</span>' : ""}${txt ? `<span class="chip ${cls}">${txt}${p.ota.alvo ? ` ${esc(p.ota.alvo)}` : ""}</span>` : ""}${p.ota?.adiada ? `<span class="sub">adiada: ${esc(p.ota.adiada)}</span>` : ""}${p.ota?.motivo && p.ota?.resultado !== "sucesso" ? `<span class="sub">${esc(p.ota.motivo)}</span>` : ""}${!p.pedido_em && !txt && !p.ota?.adiada ? "—" : ""}</td>
@@ -280,15 +284,30 @@ export function equipe(tela = "lista", condId = null, aba = null) {
           <div class="card-head"><h2 class="card-h">Versões publicadas</h2></div>
           ${data.versoes.length ? `
           <table class="tbl">
-            <thead><tr><th scope="col">Versão</th><th scope="col">Tamanho</th><th scope="col">Publicada</th><th scope="col">SHA-256</th></tr></thead>
-            <tbody>${data.versoes.map((v, i) => `
+            <thead><tr><th scope="col">Versão</th><th scope="col">Tamanho</th><th scope="col">Publicada</th><th scope="col">SHA-256</th><th scope="col">Situação</th></tr></thead>
+            <tbody>${data.versoes.map((v) => `
               <tr>
-                <th scope="row">${esc(v.versao)}${i === 0 ? ' <span class="chip chip-ok">atual</span>' : ""}</th>
+                <th scope="row">${esc(v.versao)}${v.versao === atual ? ' <span class="chip chip-ok">atual</span>' : ""}</th>
                 <td data-k="Tamanho">${mb(v.tamanho)}</td>
                 <td data-k="Publicada">${dataBr(v.publicado_em)}</td>
                 <td data-k="SHA-256"><code title="${esc(v.sha256)}">${esc(v.sha256.slice(0, 12))}…</code></td>
+                <td data-k="Situação">${v.liberada_em ? `liberada ${dataBr(v.liberada_em)}` : `<span class="chip chip-warn">em teste</span> <button type="button" class="btn-sm" data-liberar="${esc(v.versao)}">Liberar para todas</button>`}</td>
               </tr>`).join("")}</tbody>
           </table>` : `<p class="empty">Nenhuma versão publicada. A primeira entra pelo formulário acima.</p>`}`;
+        alvoP.querySelectorAll("[data-teste]").forEach((c) => c.addEventListener("change", async () => {
+          c.disabled = true;
+          const { error: e2 } = await supa().rpc("marcar_placa_teste", { p_sensor: c.dataset.teste, p_teste: c.checked });
+          if (e2) { toast(traduz(e2.message)); c.checked = !c.checked; c.disabled = false; return; }
+          await carregarFw();
+        }));
+        alvoV.querySelectorAll("[data-liberar]").forEach((b) => b.addEventListener("click", async () => {
+          if (!confirm(`Liberar a versão ${b.dataset.liberar} para TODAS as placas? Elas procuram a versão no próximo envio (até 1 min). Libere só depois de testar nas placas de teste.`)) return;
+          b.disabled = true;
+          const { data: r, error: e2 } = await supa().rpc("liberar_firmware", { p_versao: b.dataset.liberar, p_atualizar_todos: true });
+          if (e2) { toast(traduz(e2.message)); b.disabled = false; return; }
+          toast(`Versão ${r.versao} liberada · ${r.placas_avisadas} ${r.placas_avisadas === 1 ? "placa avisada" : "placas avisadas"}`);
+          await carregarFw();
+        }));
         alvoP.querySelector("[data-todas]")?.addEventListener("click", async (ev) => {
           if (!confirm(`Pedir para todas as ${data.placas.length} placas procurarem a versão ${atual} agora? Placas já nessa versão não fazem nada.`)) return;
           ev.currentTarget.disabled = true;
