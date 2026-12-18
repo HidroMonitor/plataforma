@@ -18,6 +18,7 @@ import * as S from "./views/sindico.js";
 import * as M from "./views/morador.js";
 import { equipe } from "./views/equipe.js";
 import { valvulas } from "./views/valvulas.js";
+import { assinatura, assin, carregarAssinatura } from "./views/assinatura.js";
 
 // Rotas por hash: funcionam em qualquer hospedagem estática, sem reescrita.
 // Cada rota diz a qual perfil pertence e qual item do menu acende.
@@ -29,6 +30,7 @@ const ROTAS = [
   { re: /^\/sem-acesso$/, perfil: "*", view: semAcesso },
   { re: /^\/equipe$/, perfil: "*", view: () => equipe("lista") },
   { re: /^\/equipe\/novo$/, perfil: "*", view: () => equipe("novo") },
+  { re: /^\/equipe\/codigos$/, perfil: "*", view: () => equipe("codigos") },
   { re: /^\/equipe\/firmware$/, perfil: "*", view: () => equipe("firmware") },
   { re: /^\/equipe\/c\/([\w-]+)(?:\/(\w+))?$/, perfil: "*", view: (id, aba) => equipe("condominio", id, aba) },
   { re: /^\/s$/, perfil: "sindico", nav: "visao", view: S.visao },
@@ -39,6 +41,7 @@ const ROTAS = [
   { re: /^\/s\/sensores$/, perfil: "sindico", nav: "sensores", view: S.sensores },
   { re: /^\/s\/valvulas$/, perfil: "sindico", nav: "valvulas", view: valvulas },
   { re: /^\/s\/sensores\/([\w-]+)$/, perfil: "sindico", nav: "sensores", view: S.detalheSensor },
+  { re: /^\/s\/assinatura$/, perfil: "sindico", nav: "assinatura", view: assinatura },
   { re: /^\/s\/config$/, perfil: "sindico", nav: "config", view: S.config },
   { re: /^\/s\/gestao(?:\/(\w+))?$/, perfil: "sindico", nav: "config", view: S.gestao },
   { re: /^\/m$/, perfil: "morador", nav: "consumo", view: M.consumo },
@@ -54,6 +57,7 @@ const NAV = {
     { id: "rateio", href: "#/s/rateio", txt: "Rateio", ic: "rateio" },
     { id: "sensores", href: "#/s/sensores", txt: "Sensores", ic: "sensor" },
     { id: "valvulas", href: "#/s/valvulas", txt: "Válvulas", ic: "valvula" },
+    { id: "assinatura", href: "#/s/assinatura", txt: "Assinatura", ic: "rateio", soLateral: true },
     { id: "config", href: "#/s/config", txt: "Configurações", ic: "config", soLateral: true },
   ],
   morador: [
@@ -85,6 +89,9 @@ function render({ manterPosicao = false } = {}) {
   // sem rota, ou rota de outro perfil: volta para o início do perfil atual
   if (!rota || (!publica && rota.perfil && rota.perfil !== estado.perfil)) { location.replace(inicio()); return; }
   if (!publica && !rota.perfil && estado.perfil) { location.replace(inicio()); return; }
+
+  // síndico sem plano (nem código) só vê a tela de assinatura
+  if (rota.perfil === "sindico" && D.modo === "real" && !assin.liberado && !/^\/s\/assinatura$/.test(p)) { location.replace("#/s/assinatura"); return; }
 
   limpar?.(); limpar = null;
   const params = p.match(rota.re).slice(1);
@@ -281,6 +288,7 @@ async function carregarReal({ silencioso = false } = {}) {
     estado.perfil = r.perfil;
     estado.condominioId = r.condominioId;
     estado.equipe = Boolean(r.equipe);
+    if (r.perfil === "sindico" && !r.equipe) await carregarAssinatura(); else assin.liberado = true;
     iniciarEstado();
     salvar();
     try { localStorage.setItem("hm-modo", "real"); } catch { /* sem armazenamento */ }

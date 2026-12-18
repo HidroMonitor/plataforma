@@ -92,7 +92,7 @@ const RESULTADO_OTA = { sucesso: ["chip-ok", "Atualizou"], falha: ["chip-crit", 
 /** Rota da equipe. `tela` = "lista" | "novo" | "condominio" | "firmware". */
 export function equipe(tela = "lista", condId = null, aba = null) {
   return {
-    titulo: tela === "novo" ? "Novo condomínio" : tela === "condominio" ? "Condomínio" : tela === "firmware" ? "Firmware" : "Condomínios",
+    titulo: tela === "novo" ? "Novo condomínio" : tela === "condominio" ? "Condomínio" : tela === "firmware" ? "Firmware" : tela === "codigos" ? "Códigos grátis" : "Condomínios",
     html: `<div class="eq" data-eq>${topo("")}<main id="conteudo" class="main eq-main" tabindex="-1"><p class="boot" role="status">Conferindo o acesso…</p></main></div>`,
     montar(root) {
       const casca = root.querySelector("[data-eq]");
@@ -134,6 +134,7 @@ export function equipe(tela = "lista", condId = null, aba = null) {
         if (tela === "novo") telaForm();
         else if (tela === "condominio") telaCondominio();
         else if (tela === "firmware") telaFirmware();
+        else if (tela === "codigos") telaCodigos();
         else telaLista();
       })().catch((e) => { console.error(e); if (vivo) main().innerHTML = aviso("Algo deu errado", "Não foi possível carregar agora. Recarregue a página."); });
 
@@ -142,7 +143,7 @@ export function equipe(tela = "lista", condId = null, aba = null) {
         main().innerHTML = `
           <header class="page-head"><div class="page-head-row">
             <div><h1 class="page-h">Condomínios</h1><p class="page-sub">Abra um condomínio para editar dados, unidades, acessos e sensores.</p></div>
-            <div class="page-actions"><a class="btn-sm" href="#/equipe/firmware">${icon("sensor")}Firmware</a><a class="btn" href="#/equipe/novo">Novo condomínio ${icon("seta", "ic arrow")}</a></div>
+            <div class="page-actions"><a class="btn-sm" href="#/equipe/codigos">${icon("rateio")}Códigos grátis</a><a class="btn-sm" href="#/equipe/firmware">${icon("sensor")}Firmware</a><a class="btn" href="#/equipe/novo">Novo condomínio ${icon("seta", "ic arrow")}</a></div>
           </div></header>
           <section class="card card-table" aria-label="Condomínios cadastrados" data-lista><p class="boot" role="status">Carregando…</p></section>`;
         const { data, error } = await supa().rpc("condominios_da_equipe");
@@ -191,6 +192,47 @@ export function equipe(tela = "lista", condId = null, aba = null) {
             if (n && h) h.textContent = n.nome;
           },
         });
+      }
+
+      // ---------------- códigos de meses grátis ----------------
+      async function telaCodigos() {
+        main().innerHTML = `
+          <header class="page-head">
+            <a class="back" href="#/equipe">${icon("voltar")}Condomínios</a>
+            <div class="page-head-row"><div><h1 class="page-h">Códigos grátis</h1><p class="page-sub">Cada código vale uma vez. O síndico digita em Configurações → Assinatura e ganha os meses; a cobrança só começa depois.</p></div></div>
+          </header>
+          <section class="card">
+            <form class="fw-form" data-novo novalidate>
+              <label class="field"><span>Meses grátis (1 a 24)</span><input type="number" name="meses" value="3" min="1" max="24" inputmode="numeric" /></label>
+              <label class="field"><span>Quantos códigos (1 a 50)</span><input type="number" name="qtd" value="1" min="1" max="50" inputmode="numeric" /></label>
+              <p class="form-erro" role="alert" hidden></p>
+              <span class="gs-btns"><button type="submit" class="btn-sm btn-sm-solid">Gerar</button></span>
+            </form>
+          </section>
+          <section class="card card-table" aria-label="Códigos" data-cods><p class="boot" role="status">Carregando…</p></section>`;
+        const f = main().querySelector("[data-novo]"); const er = f.querySelector(".form-erro");
+        f.addEventListener("submit", async (e) => {
+          e.preventDefault(); er.hidden = true;
+          const { error } = await supa().rpc("criar_codigos_gratis", { p_meses: Number(f.meses.value), p_quantidade: Number(f.qtd.value) });
+          if (error) { er.textContent = traduz(error.message); er.hidden = false; return; }
+          await listar();
+        });
+        async function listar() {
+          const { data, error } = await supa().from("codigos_gratis").select("codigo, meses, criado_em, usado_em, condominios(nome)").order("criado_em", { ascending: false }).limit(200);
+          if (!vivo) return;
+          const alvo = main().querySelector("[data-cods]");
+          if (error) { alvo.innerHTML = `<p class="form-erro">${esc(traduz(error.message))}</p>`; return; }
+          alvo.innerHTML = data.length ? `
+            <table class="tbl">
+              <thead><tr><th scope="col">Código</th><th scope="col">Meses</th><th scope="col">Situação</th></tr></thead>
+              <tbody>${data.map((c) => `<tr>
+                <th scope="row"><code>${esc(c.codigo)}</code></th>
+                <td data-k="Meses">${c.meses}</td>
+                <td data-k="Situação">${c.usado_em ? `<span class="chip">Usado${c.condominios?.nome ? ` · ${esc(c.condominios.nome)}` : ""}</span>` : '<span class="chip chip-ok">Disponível</span>'}</td>
+              </tr>`).join("")}</tbody>
+            </table>` : `<p class="empty">Nenhum código ainda.</p>`;
+        }
+        await listar();
       }
 
       // ---------------- firmware (OTA) ----------------
