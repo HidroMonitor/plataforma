@@ -38,7 +38,7 @@ export function assinatura() {
     titulo: "Assinatura",
     html: `
     ${cabecalho({ titulo: "Assinatura", sub: "R$ 15 por mês por condomínio, mais R$ 3 por unidade a partir da 2ª.", voltar: { href: "#/s/config", txt: "Configurações" } })}
-    <div data-assin><p class="boot" role="status">Carregando…</p></div>`,
+    <div class="assin" data-assin><p class="boot" role="status">Carregando…</p></div>`,
     montar(root) {
       const alvo = root.querySelector("[data-assin]");
       let vivo = true;
@@ -57,27 +57,27 @@ export function assinatura() {
           ${!s.liberado ? `<div class="callout"><p>Seu painel está bloqueado até ativar o plano. Use um código ou assine abaixo.</p></div>` : ""}
           ${card({
             titulo: "Seu plano",
-            corpo: `
+            corpo: `<div class="assin-corpo">
               <p><span class="chip ${cls}">${esc(txt)}</span>${gratis ? ` <span class="chip chip-ok">Grátis até ${dia(s.gratis_ate)}</span>` : ""}</p>
               <p><strong>${reais(s.valor_mensal)}</strong> por mês · ${s.unidades} ${s.unidades === 1 ? "unidade" : "unidades"}</p>
               ${d.link ? `<p><a class="btn" href="${esc(d.link)}" target="_blank" rel="noopener">Ver cobrança e pagar (Pix, boleto ou cartão)</a></p>` : ""}
-              ${s.assinada ? `<p><button type="button" class="btn-sm" data-cancelar>Cancelar assinatura</button></p>` : ""}`,
+              ${s.assinada ? `<p><button type="button" class="btn-sm" data-cancelar>Cancelar assinatura</button></p>` : ""}</div>`,
           })}
           ${card({
             titulo: "Tenho um código",
             corpo: `
-              <form data-codigo novalidate>
+              <form class="fw-form" data-codigo novalidate>
                 <label class="field"><span>Código de meses grátis</span><input type="text" name="codigo" autocomplete="off" autocapitalize="characters" placeholder="XXXXX-XXXXX" /></label>
-                <button type="submit" class="btn-sm btn-sm-solid">Usar código</button>
+                <span class="gs-btns"><button type="submit" class="btn-sm btn-sm-solid">Usar código</button></span>
               </form>`,
           })}
           ${s.assinada ? "" : card({
             titulo: "Assinar",
             corpo: `
-              <form data-assinar novalidate>
+              <form class="fw-form" data-assinar novalidate>
                 <p class="muted">${gratis ? `A 1ª cobrança vence depois do período grátis.` : "A 1ª cobrança vence hoje."} Você escolhe Pix, boleto ou cartão na página do Asaas.</p>
                 <label class="field"><span>CPF ou CNPJ de quem paga</span><input type="text" name="doc" inputmode="numeric" autocomplete="off" /></label>
-                <button type="submit" class="btn-sm btn-sm-solid">Assinar por ${reais(s.valor_mensal)}/mês</button>
+                <span class="gs-btns"><button type="submit" class="btn-sm btn-sm-solid">Assinar por ${reais(s.valor_mensal)}/mês</button></span>
               </form>`,
           })}
           <p class="form-erro" role="alert" hidden></p>`;

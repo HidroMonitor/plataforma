@@ -854,3 +854,10 @@ body.is-dragging-w { user-select: none; cursor: grabbing; }
 .chk input { width: 18px; height: 18px; accent-color: var(--sky); }
 [data-placas], [data-versoes] { margin-bottom: 16px; }
 [data-placas] .card-head, [data-versoes] .card-head { padding: 16px 18px 0; }
+
+/* assinatura: cartões e conteúdo com respiro */
+.assin { display: grid; gap: 16px; }
+.assin-corpo { display: grid; gap: 14px; justify-items: start; }
+.assin-corpo p, .assin .fw-form p { margin: 0; }
+.assin .callout { margin-top: 0; }
+.assin .gs-btns .btn-sm { margin-bottom: 0; }
