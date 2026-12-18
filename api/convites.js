@@ -31,9 +31,7 @@ export async function POST(request) {
   }
 
   // permissão: síndico do condomínio (morador) ou equipe (síndico)
-  const { data: equipe } = await db.from("equipe").select("user_id").eq("user_id", user.id).maybeSingle();
-  const { data: sou } = await db.from("membros").select("papel").eq("user_id", user.id).eq("condominio_id", condominioId || "").maybeSingle();
-  const pode = equipe || (papel === "morador" && sou?.papel === "sindico");
+  const { data: pode } = await db.rpc("pode_administrar", { p_usuario: user.id, p_condominio: condominioId || null, p_modo: papel === "morador" ? "qualquer" : "equipe" });
   if (!pode) return erro(403, papel === "sindico" ? "só a equipe HidroMonitor convida síndicos" : "só o síndico do condomínio pode convidar");
 
   const { data: cond } = await db.from("condominios").select("nome").eq("id", condominioId || "").maybeSingle();

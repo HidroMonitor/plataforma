@@ -23,10 +23,8 @@ export async function POST(request) {
   if (!ACOES.includes(acao) || !condId) return erro(400, "pedido inválido");
 
   const db = admin();
-  const { data: eq } = await db.from("equipe").select("user_id").eq("user_id", user.id).maybeSingle();
-  const { data: sou } = await db.from("membros").select("papel").eq("user_id", user.id).eq("condominio_id", condId).maybeSingle();
-  const sindico = sou?.papel === "sindico";
-  if (!(sindico || (eq && acao === "situacao"))) return erro(403, "só o síndico do condomínio gerencia a assinatura");
+  const pode = (modo) => db.rpc("pode_administrar", { p_usuario: user.id, p_condominio: condId, p_modo: modo }).then((r) => r.data === true);
+  if (!((await pode("sindico")) || (acao === "situacao" && (await pode("equipe"))))) return erro(403, "só o síndico do condomínio gerencia a assinatura");
 
   const { data: cond } = await db.from("condominios").select("nome").eq("id", condId).maybeSingle();
   if (!cond) return erro(404, "condomínio não encontrado");

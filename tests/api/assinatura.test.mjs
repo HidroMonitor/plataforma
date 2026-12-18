@@ -10,7 +10,15 @@ let valor = 24;
 const usuarios = { "jwt-sindico": { id: "u1", email: "sin@x.com" }, "jwt-outro": { id: "u9", email: "o@x.com" } };
 globalThis.__hmAdmin = {
   auth: { async getUser(jwt) { return usuarios[jwt] ? { data: { user: usuarios[jwt] }, error: null } : { data: {}, error: { message: "x" } }; } },
-  rpc: async (n) => (n === "valor_mensal" ? { data: valor, error: null } : { data: null, error: { message: "?" } }),
+  rpc: async (n, p) => {
+    if (n === "valor_mensal") return { data: valor, error: null };
+    if (n === "pode_administrar") {
+      const sin = tabelas.membros.some((m) => m.user_id === p.p_usuario && m.condominio_id === p.p_condominio && m.papel === "sindico" && (!m.valido_ate || m.valido_ate > new Date().toISOString()));
+      const eqp = tabelas.equipe.some((e) => e.user_id === p.p_usuario);
+      return { data: (["sindico", "qualquer"].includes(p.p_modo) && sin) || (["equipe", "qualquer"].includes(p.p_modo) && eqp), error: null };
+    }
+    return { data: null, error: { message: "?" } };
+  },
   from(t) {
     const fs = []; let op = null; let dados = null;
     const q = {
@@ -58,6 +66,9 @@ const hoje = dia(0);
 
 check((await assinatura(new Request("http://x", { method: "POST", body: "{}" }))).status === 401, "sem login deveria dar 401");
 check((await pedir({ ...base, acao: "assinar", cpf_cnpj: "12345678000195" }, "jwt-outro")).status === 403, "quem não é síndico deveria dar 403");
+tabelas.membros[0].valido_ate = "2020-01-01T00:00:00Z";
+check((await pedir({ ...base, acao: "situacao" })).status === 403, "síndico com mandato vencido deveria dar 403");
+delete tabelas.membros[0].valido_ate;
 check((await pedir({ ...base, acao: "voar" })).status === 400, "ação desconhecida deveria dar 400");
 check((await pedir({ ...base, acao: "assinar", cpf_cnpj: "123" })).status === 400, "CPF/CNPJ curto deveria dar 400");
 check(chamadas.length === 0, "nada deveria ir ao Asaas antes das validações");

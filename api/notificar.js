@@ -32,9 +32,11 @@ export async function POST(request) {
       continue;
     }
     // síndicos do condomínio + moradores da unidade do alerta
-    let consulta = db.from("membros").select("email, papel, unidade_id").eq("condominio_id", a.condominio_id).not("email", "is", null);
+    let consulta = db.from("membros").select("email, papel, unidade_id, valido_ate").eq("condominio_id", a.condominio_id).not("email", "is", null);
     const { data: membros } = await consulta;
-    const destinos = (membros || []).filter((m) => m.papel === "sindico" || (a.unidade_id && m.unidade_id === a.unidade_id));
+    const agora = Date.now();
+    const vigente = (m) => !m.valido_ate || new Date(m.valido_ate).getTime() > agora;
+    const destinos = (membros || []).filter((m) => vigente(m) && (m.papel === "sindico" || (a.unidade_id && m.unidade_id === a.unidade_id)));
 
     let enviados = 0;
     for (const m of destinos) {

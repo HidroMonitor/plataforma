@@ -28,11 +28,8 @@ export async function POST(request) {
     userId = data.user.id;
   }
 
-  const { error: e2 } = await db.from("membros").upsert(
-    { user_id: userId, condominio_id: conv.condominio_id, papel: conv.papel, unidade_id: conv.unidade_id, nome, email: conv.email },
-    { onConflict: "user_id,condominio_id" },
-  );
+  const { data: r, error: e2 } = await db.rpc("aceitar_convite", { p_token: token, p_usuario: userId, p_nome: nome });
   if (e2) { console.error("[aceitar] membro", e2); return erro(500, "não foi possível liberar o acesso"); }
-  await db.from("convites").update({ aceito_em: new Date().toISOString() }).eq("id", conv.id);
+  if (!r?.ok) return erro(410, r?.erro || "convite inválido");
   return json({ ok: true, email: conv.email, existente });
 }
