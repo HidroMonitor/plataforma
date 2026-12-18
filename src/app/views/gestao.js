@@ -61,7 +61,7 @@ export function montarGestao(alvo, condId, { equipe = false, base, aba = "dados"
     const [cond, unidades, sensores] = await Promise.all([
       unica(s.from("condominios").select("*").eq("id", condId).maybeSingle()),
       unica(s.from("unidades").select("*").eq("condominio_id", condId).order("andar", { nullsFirst: true }).order("codigo")),
-      unica(s.from("sensores").select("id, serial, tipo, unidade_id, local, litros_por_pulso, firmware, ultimo_contato, ultimo_rssi, bateria, criado_em").eq("condominio_id", condId)),
+      unica(s.from("sensores").select("id, serial, tipo, unidade_id, local, litros_por_pulso, firmware, ultimo_contato, ultimo_rssi, bateria, criado_em, ativo").eq("condominio_id", condId)),
     ]);
     if (!cond) throw new Error("Condomínio não encontrado ou sem acesso.");
     const ids = sensores.map((x) => x.id);
@@ -335,6 +335,7 @@ export function montarGestao(alvo, condId, { equipe = false, base, aba = "dados"
 
   // ---------------- Sensores ----------------
   function situacao(s) {
+    if (s.ativo === false) return '<span class="chip chip-warn">Desativado</span>';
     if (!s.ultimo_contato) return '<span class="chip chip-warn">Aguardando 1º envio</span>';
     const min = (Date.now() - new Date(s.ultimo_contato)) / 60e3;
     return min < 120 ? '<span class="chip chip-ok">Online</span>' : '<span class="chip chip-crit">Sem sinal</span>';
@@ -429,8 +430,8 @@ export function montarGestao(alvo, condId, { equipe = false, base, aba = "dados"
     p.querySelectorAll("[data-s]").forEach((tr) => {
       const s = d.sensores.find((x) => x.id === tr.dataset.s);
       tr.querySelector("[data-remover]").addEventListener("click", async () => {
-        if (!confirm(`Remover o sensor ${s.serial}? O histórico de consumo dele é apagado. Para trocar a placa sem perder o histórico, use “Adicionar sensor → trocar placa”.`)) return;
-        try { await rpc("remover_sensor", { p_sensor: s.id }); toast("Sensor removido"); mudou(); await recarregar(); }
+        if (!confirm(`Remover o sensor ${s.serial}? Se ele já mediu algo, só é desativado e o histórico fica guardado. Para trocar a placa, use “Adicionar sensor → trocar placa”.`)) return;
+        try { const r = await rpc("remover_sensor", { p_sensor: s.id }); toast(r?.desativado ? "Sensor desativado; o histórico foi mantido" : "Sensor removido"); mudou(); await recarregar(); }
         catch (err) { toast(err.message); }
       });
       tr.querySelector("[data-valvula]")?.addEventListener("click", async (ev) => {

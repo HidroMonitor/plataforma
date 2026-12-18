@@ -18,7 +18,7 @@ await db.exec(`
 `);
 for (const n of ["20261111200000_medicao.sql", "20261111210000_ajustes_seguranca.sql", "20261112000000_entrada_aws_iot.sql",
   "20261112100000_cadastro_condominios.sql", "20261113000000_gestao_e_pareamento.sql",
-  "20261114000000_entrada_https_servidor.sql", "20261116000000_valvula.sql", "20261118000000_alertas_sem_ignorar.sql"]) await db.exec(mig(n));
+  "20261114000000_entrada_https_servidor.sql", "20261116000000_valvula.sql", "20261118000000_alertas_sem_ignorar.sql", "20261210000000_whatsapp_telefone.sql", "20261219000000_correcoes_auditoria_rodada1.sql"]) await db.exec(mig(n));
 
 const EQ = "00000000-0000-0000-0000-0000000000e1";
 const SIN = "00000000-0000-0000-0000-0000000000b2";
@@ -87,6 +87,8 @@ check(await conta(`SELECT count(*)::int n FROM public.convites WHERE email = 'ad
 check(await falha(() => como(SIN, `SELECT public.remover_acesso($1, $2)`, [C, SIN]), "próprio"), "não remove o próprio acesso");
 await como(SIN, `SELECT public.remover_acesso($1, $2)`, [C, MOR]);
 check(await conta(`SELECT count(*)::int n FROM public.membros WHERE user_id = $1`, [MOR]) === 0, "síndico remove acesso do morador");
+await db.query(`UPDATE public.membros SET telefone = '+5541999998888' WHERE user_id = $1`, [SIN]);
+check(await falha(() => db.query(`UPDATE public.membros SET telefone = '41999998888' WHERE user_id = $1`, [SIN]), "telefone"), "telefone sem +55 é recusado");
 
 // pareamento
 check(await falha(() => como(MOR, `SELECT public.gerar_codigo_pareamento($1, $2)`, [C, u101.id])), "morador não gera código");
@@ -160,7 +162,12 @@ await db.query(`SELECT privado.encerrar_alertas($1::timestamptz)`, [AG]);
 let [stA] = (await db.query(`SELECT status, dados FROM public.alertas WHERE id = $1`, [alv.id])).rows;
 check(stA.status === "reconhecido", `vazamento com água correndo não fecha (${stA.status})`);
 // uma hora sem consumo → o sistema fecha
+// hora sem nenhum dado não é "fluxo parou" (o sensor pode estar sem sinal): o alerta continua aberto
 await db.query(`DELETE FROM public.consumo_hora WHERE sensor_id = $1 AND hora = $2`, [s1.id, hr(1)]);
+await db.query(`SELECT privado.encerrar_alertas($1::timestamptz)`, [AG]);
+check((await db.query(`SELECT status FROM public.alertas WHERE id = $1`, [alv.id])).rows[0].status === "reconhecido", "hora sem dado não fecha o vazamento");
+// o sensor manda minutos com zero pulso quando a água para: a hora existe com 0 L
+await db.query(`INSERT INTO public.consumo_hora (sensor_id, hora, litros, pulsos) VALUES ($1, $2, 0, 0)`, [s1.id, hr(1)]);
 await db.query(`SELECT privado.encerrar_alertas($1::timestamptz)`, [AG]);
 [stA] = (await db.query(`SELECT status, dados, resolvido_em FROM public.alertas WHERE id = $1`, [alv.id])).rows;
 check(stA.status === "resolvido" && stA.dados.fechado_por === "sistema" && stA.resolvido_em, `vazamento fecha sozinho quando o fluxo para (${JSON.stringify(stA)})`);
@@ -176,7 +183,8 @@ check(!await falha(() => db.query(`SELECT public.rodar_ciclo_alertas()`)), "cicl
 
 // remover sensor, excluir unidade, excluir condomínio
 await como(SIN, `SELECT public.remover_sensor($1)`, [s1.id]);
-check(await conta(`SELECT count(*)::int n FROM public.sensores WHERE id = $1`, [s1.id]) === 0, "síndico remove sensor");
+check(await conta(`SELECT count(*)::int n FROM public.sensores WHERE id = $1 AND NOT ativo`, [s1.id]) === 1
+  && await conta(`SELECT count(*)::int n FROM public.leituras WHERE sensor_id = $1`, [s1.id]) > 0, "sensor com histórico é só desativado e as leituras ficam");
 await como(SIN, `SELECT public.excluir_unidade($1)`, [u301]);
 check(await conta(`SELECT count(*)::int n FROM public.unidades WHERE id = $1`, [u301]) === 0, "síndico exclui unidade");
 check(await falha(() => como(SIN, `SELECT public.excluir_condominio($1, 'Edifício Aurora')`, [C]), "equipe"), "síndico não exclui condomínio");
