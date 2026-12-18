@@ -6,7 +6,7 @@ Estado em 18/12/2026: a cobrança está na branch `cobranca-asaas` e validada no
 
 ## Como a cobrança funciona
 
-- Preço: **R$ 15 por condomínio + R$ 3 por unidade a partir da 2ª** (1 unidade incluída). A regra mora numa função só do banco, `privado.valor_mensal`. Mudar preço = nova migração.
+- Preço: **R$ 15 por condomínio + R$ 5 por unidade a partir da 2ª** (1 unidade incluída). A regra mora numa função só do banco, `privado.valor_mensal`. Mudar preço = nova migração (a de 18/12 `20261218100000_preco_5_por_unidade.sql` trocou R$ 3 por R$ 5).
 - Assinatura mensal no Asaas com forma de pagamento livre (`UNDEFINED`): o síndico escolhe Pix, boleto ou cartão na fatura do Asaas.
 - Código de meses grátis: a equipe gera em `#/equipe/codigos`; uso único; o síndico digita em Configurações → Assinatura. A 1ª cobrança vence depois dos meses grátis.
 - Painel do síndico fica só na tela de Assinatura enquanto não houver plano ativo nem meses grátis. Morador e equipe não são bloqueados.

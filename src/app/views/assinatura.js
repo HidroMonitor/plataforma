@@ -37,7 +37,7 @@ export function assinatura() {
   return {
     titulo: "Assinatura",
     html: `
-    ${cabecalho({ titulo: "Assinatura", sub: "R$ 15 por mês por condomínio, mais R$ 3 por unidade a partir da 2ª.", voltar: { href: "#/s/config", txt: "Configurações" } })}
+    ${cabecalho({ titulo: "Assinatura", sub: "R$ 15 por mês por condomínio, mais R$ 5 por unidade a partir da 2ª.", voltar: { href: "#/s/config", txt: "Configurações" } })}
     <div class="assin" data-assin><p class="boot" role="status">Carregando…</p></div>`,
     montar(root) {
       const alvo = root.querySelector("[data-assin]");

@@ -1,4 +1,4 @@
-// Assinatura: preço (R$ 15 + R$ 3 por unidade além da 1ª), códigos de meses grátis e permissões.
+// Assinatura: preço (R$ 15 + R$ 5 por unidade além da 1ª), códigos de meses grátis e permissões.
 // Uso: npm run test:db
 import { PGlite } from "@electric-sql/pglite";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
@@ -37,11 +37,11 @@ check(await valor(c.id) === 15, "0 unidades deveria custar 15");
 await db.query(`INSERT INTO public.unidades (condominio_id, codigo) VALUES ($1,'101')`, [c.id]);
 check(await valor(c.id) === 15, "1 unidade deveria custar 15");
 await db.query(`INSERT INTO public.unidades (condominio_id, codigo) VALUES ($1,'102'), ($1,'103'), ($1,'104')`, [c.id]);
-check(await valor(c.id) === 24, "4 unidades deveriam custar 15 + 3×3 = 24");
+check(await valor(c.id) === 30, "4 unidades deveriam custar 15 + 5×3 = 30");
 
 // sem plano: painel bloqueado
 let s = await situacao(SIN, c.id);
-check(s.liberado === false && s.status === "sem_plano" && s.valor_mensal === 24 && s.unidades === 4, `situação inicial errada: ${JSON.stringify(s)}`);
+check(s.liberado === false && s.status === "sem_plano" && s.valor_mensal === 30 && s.unidades === 4, `situação inicial errada: ${JSON.stringify(s)}`);
 check(/Sem acesso/.test(await erro(() => situacao(OUTRO, c.id))), "síndico de outro condomínio não pode ver a situação");
 check((await situacao(EQ, c.id)).status === "sem_plano", "equipe pode ver a situação");
 
