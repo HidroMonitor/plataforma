@@ -81,15 +81,19 @@ async function situacao({ db, condId, linha, valor }) {
     await db.from("assinaturas").update({ status: "cancelada", asaas_subscription_id: null, atualizado_em: new Date().toISOString() }).eq("condominio_id", condId);
     return json({ ok: true, link: null, valor });
   }
-  // meses grátis resgatados depois de assinar empurram o 1º vencimento (só antes do 1º pagamento)
+  // O Asaas não repassa valor/vencimento novos às cobranças já criadas (updatePendingPayments não pega):
+  // atualizamos cada cobrança aberta. Meses grátis resgatados depois de assinar empurram o 1º vencimento.
   const quer = linha.status === "aguardando" && linha.gratis_ate ? maisUmDia(linha.gratis_ate) : null;
+  const { data: abertas } = await asaas("GET", `/subscriptions/${id}/payments?status=PENDING`);
+  for (const p of abertas || []) {
+    const mudar = {};
+    if (Number(p.value) !== Number(valor)) mudar.value = valor;
+    if (quer && p.dueDate < quer) mudar.dueDate = quer;
+    if (Object.keys(mudar).length) await asaas("PUT", `/payments/${p.id}`, mudar);
+  }
   const novoVence = quer && quer > sub.nextDueDate ? quer : null;
   if (Number(sub.value) !== Number(valor) || novoVence) {
-    if (novoVence) {
-      const { data: abertas } = await asaas("GET", `/subscriptions/${id}/payments?status=PENDING`);
-      for (const p of abertas || []) if (p.dueDate < novoVence) await asaas("PUT", `/payments/${p.id}`, { dueDate: novoVence });
-    }
-    await asaas("PUT", `/subscriptions/${id}`, { value: valor, updatePendingPayments: true, ...(novoVence && { nextDueDate: novoVence }) });
+    await asaas("PUT", `/subscriptions/${id}`, { value: valor, ...(novoVence && { nextDueDate: novoVence }) });
   }
   return json({ ok: true, link: await linkAberto(id), valor });
 }

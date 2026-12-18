@@ -33,16 +33,16 @@ process.env.ASAAS_API_KEY = "chave-falsa"; process.env.ASAAS_WEBHOOK_TOKEN = "to
 // Asaas falso: guarda o que recebeu
 const chamadas = [];
 const sub = { id: "sub_1", value: 24, nextDueDate: "2099-01-10", status: "ACTIVE" };
-const pagamentos = [{ id: "pay_1", dueDate: "2099-01-10", invoiceUrl: "https://sandbox.asaas.com/i/abc" }];
+const pagamentos = [{ id: "pay_1", value: 24, dueDate: "2099-01-10", invoiceUrl: "https://sandbox.asaas.com/i/abc" }];
 globalThis.__hmFetch = async (url, o) => {
   const caminho = url.replace("https://api-sandbox.asaas.com/v3", ""); const corpo = o.body ? JSON.parse(o.body) : null;
   chamadas.push([o.method, caminho, corpo, o.headers.access_token]);
   const r = (d, status = 200) => ({ ok: status < 400, status, json: async () => d });
   if (o.method === "POST" && caminho === "/customers") return corpo.cpfCnpj === "11111111111" ? r({ errors: [{ description: "CPF inválido" }] }, 400) : r({ id: "cus_1" });
-  if (o.method === "POST" && caminho === "/subscriptions") { Object.assign(sub, { value: corpo.value, nextDueDate: corpo.nextDueDate }); pagamentos[0].dueDate = corpo.nextDueDate; return r(sub); }
+  if (o.method === "POST" && caminho === "/subscriptions") { Object.assign(sub, { value: corpo.value, nextDueDate: corpo.nextDueDate }); pagamentos[0].dueDate = corpo.nextDueDate; pagamentos[0].value = corpo.value; return r(sub); }
   if (o.method === "GET" && caminho === "/subscriptions/sub_1") return r(sub);
   if (o.method === "PUT" && caminho === "/subscriptions/sub_1") { Object.assign(sub, corpo); return r(sub); }
-  if (o.method === "PUT" && caminho === "/payments/pay_1") { pagamentos[0].dueDate = corpo.dueDate; return r(pagamentos[0]); }
+  if (o.method === "PUT" && caminho === "/payments/pay_1") { Object.assign(pagamentos[0], corpo); return r(pagamentos[0]); }
   if (o.method === "DELETE" && caminho === "/subscriptions/sub_1") return r({ deleted: true });
   if (caminho.startsWith("/subscriptions/sub_1/payments?status=PENDING")) return r({ data: pagamentos });
   if (caminho.startsWith("/subscriptions/sub_1/payments?status=OVERDUE")) return r({ data: [] });
@@ -81,7 +81,7 @@ check((await pedir({ ...base, acao: "assinar", cpf_cnpj: "12345678000195" })).st
 // unidades mudaram: situação ajusta o valor no Asaas
 valor = 30; chamadas.length = 0;
 await pedir({ ...base, acao: "situacao" });
-check(sub.value === 30 && chamadas.some((c) => c[0] === "PUT" && c[1] === "/subscriptions/sub_1" && c[2].value === 30 && c[2].updatePendingPayments), "valor novo deveria ser enviado ao Asaas");
+check(sub.value === 30 && pagamentos[0].value === 30, "valor novo deveria ir para a assinatura E para a cobrança aberta");
 // mais meses grátis antes do 1º pagamento: empurra o vencimento (assinatura e cobrança aberta)
 const ate2 = dia(200);
 tabelas.assinaturas[0].gratis_ate = ate2; chamadas.length = 0;
